@@ -57,7 +57,7 @@ let
       type = lib.types.listOf (registrationType types.nativeModule);
       default = [ ];
       apply = map (validateRegistration validateNativeModule);
-      description = "Native modules before target-specific indexing.";
+      description = "Native module declarations before duplicate detection.";
     };
 
     features = lib.mkOption {

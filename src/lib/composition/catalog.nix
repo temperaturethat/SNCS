@@ -24,13 +24,14 @@ in
   sncsInternal.helpers.buildCatalog =
     registrations:
     let
-      host = indexByName "host" registrations.hosts;
-      feature = indexByName "feature" registrations.features;
-      interface = indexByName "interface" registrations.interfaces;
+      catalog = {
+        host = indexByName "host" registrations.hosts;
+        feature = indexByName "feature" registrations.features;
+        interface = indexByName "interface" registrations.interfaces;
+        nativeModule = indexByName "native module" registrations.nativeModules;
+      };
     in
-    # Check every index even when no host is published. Leave record values lazy.
-    builtins.seq host (
-      builtins.seq feature (builtins.seq interface { inherit host feature interface; })
-    );
+    # Check every index even without publications. Leave record values lazy.
+    lib.foldl' (result: index: builtins.seq index result) catalog (builtins.attrValues catalog);
 
 }

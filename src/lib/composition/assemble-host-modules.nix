@@ -10,6 +10,42 @@ let
     ;
   inherit (config.sncsInternal.var) blockedNativeRoots;
 
+  resolveNativeNames =
+    catalog: host: features:
+    let
+      addFeature =
+        names: feature:
+        let
+          add =
+            seen: name:
+            let
+              record =
+                catalog.nativeModule.${name}
+                  or (throw "SNCS: ${feature.name} requests unknown native module ${name} on ${host.class} host ${host.name}");
+            in
+            if builtins.elem name seen then
+              seen
+            else if builtins.hasAttr (host.class + "Module") record.declaration then
+              seen ++ [ name ]
+            else
+              throw "SNCS: ${feature.name} requests native module ${name} on host ${host.name}, but the module does not support ${host.class} (registered in ${record.file})";
+        in
+        lib.foldl' add names feature.declaration.nativeImports;
+    in
+    lib.foldl' addFeature [ ] features;
+
+  assembleNative =
+    catalog: class: name:
+    let
+      record = catalog.nativeModule.${name};
+    in
+    {
+      inherit (record) file;
+      module =
+        builtins.addErrorContext "while selecting ${class} native module ${name} from ${record.file}:"
+          record.declaration.${class + "Module"};
+    };
+
   requiredNames =
     catalog: host: feature:
     let
@@ -52,13 +88,16 @@ in
     catalog: host:
     let
       features = resolveHostFeatures catalog host;
+      nativeNames = resolveNativeNames catalog host features;
+      nativeModules = map (assembleNative catalog host.class) nativeNames;
       activeLocalNames = lib.unique (lib.concatMap (requiredNames catalog host) features);
       interfaces = map (assembleInterface catalog) activeLocalNames;
-      entries = interfaces ++ map (assembleFeature host.class { inherit activeLocalNames; }) features;
-      moduleFunctions = map (entry: entry.module) entries;
+      featureModules = map (assembleFeature host.class { inherit activeLocalNames; }) features;
+      entries = nativeModules ++ interfaces ++ featureModules;
+      # Check selected modules before wrapping them in lazy imports. Only force
+      # the outer value: an attribute-set module may contain lazy option values.
+      checked = map (entry: builtins.seq entry.module true) entries;
     in
-    # Force lookup and class-specific checks before the location wrappers
-    # hide the functions in lazy imports. Do not invoke their callbacks.
-    builtins.deepSeq activeLocalNames (builtins.deepSeq moduleFunctions (map withLocation entries));
+    builtins.deepSeq activeLocalNames (builtins.deepSeq checked (map withLocation entries));
 
 }

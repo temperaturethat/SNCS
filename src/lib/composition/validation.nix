@@ -17,6 +17,13 @@
 
     validateHost = host: builtins.deepSeq host host;
 
+    validateNativeModule =
+      declaration:
+      if declaration ? nixosModule || declaration ? homeManagerModule then
+        builtins.seq declaration.name declaration
+      else
+        throw "SNCS: native module ${declaration.name} needs at least one target";
+
     validateInterface =
       interface:
       let
