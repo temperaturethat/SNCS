@@ -1,10 +1,12 @@
 #+TITLE: Syncthing in an embedded home (planned)
 
-This example needs native module registration and Home Manager bridges.
-Neither is implemented yet. See [[file:design.org][the public API]] for the parts you can
-use today. Paths below are relative to =examples/=. The agenix and
-Syncthing snippets are excerpts. Use the linked source files instead
-of registering the excerpts alongside them.
+SNCS already supports native module registration and NixOS publication.
+This example needs [[file:design.org][bridges and forwarding]] (step 5). Standalone Home
+Manager publication (step 4) will not supply a parent or forward secrets.
+
+Paths below are relative to =examples/=. The agenix and Syncthing snippets
+are excerpts. Use the linked source files instead of registering the
+excerpts alongside them.
 
 The NixOS host decrypts the files. The embedded home runs Syncthing.
 The bridge forwards runtime paths and device settings, not plaintext
@@ -63,11 +65,11 @@ file. Each file is a Nix expression that returns a device ID string.
 
 Import the [[file:../examples/features/source-agenix-syncthing.nix][agenix provider]] and the [[file:../examples/native-modules/source-agenix.nix][agenix registration]] in the provider
 flake. Put the encrypted =key.age=, =cert.age= and =gui-password.age=
-files next to the provider module. Both Syncthing targets expect the
-decrypted GUI password file to contain a plaintext password. The peer
-IDs and encrypted files are not included in this repository; make them
-available in your own flake's source. In a Git-backed flake, untracked
-files are not included.
+files next to the provider module. For a file that works on both targets,
+encrypt the plaintext GUI password. NixOS hashes the decrypted password;
+Home Manager also accepts a bcrypt hash. Keep the plaintext out of the
+flake. The repository omits the peer IDs and encrypted files. Include
+them in your own flake's source. Git-backed flakes omit untracked files.
 
 Keep all agenix configuration in the agenix provider feature,
 including any decryption identities, file ownership and activation
@@ -126,6 +128,7 @@ and private files described above separately.
   }
 #+end_src
 
-The result is a NixOS configuration with an embedded home. It creates
-no standalone =homeConfigurations= output. The host still needs its own
-boot and filesystem settings.
+The embedded home will use the NixOS package set. If it needs an overlay,
+select the overlay feature on the laptop. The bridge will not add an
+entry to =homeConfigurations=. The laptop still needs its own boot and
+filesystem settings.

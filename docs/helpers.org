@@ -9,17 +9,18 @@ planned changes. This reference covers implemented helpers only.
 
 #+begin_example
   mkHost = { name, class, features }: flakePartsFragment
-  mkFeature = { name, requires, extends, specialRequires, nativeRequires,
-                nativeWrites, commonModule, nixosModule, homeManagerModule,
-                extendModule }: flakePartsFragment
+  mkFeature = { name, requires, extends, nativeImports, specialRequires,
+                nativeRequires, nativeWrites, commonModule, nixosModule,
+                homeManagerModule, extendModule }: flakePartsFragment
   mkInterface = { name, inputs, outputs }: flakePartsFragment
+  mkNativeModule = { name, nixosModule, homeManagerModule }: flakePartsFragment
 #+end_example
 
-Each [[file:../src/lib/constructors/][constructor]] in =inputs.sncs.lib= validates the declaration and
-contributes one ={ name; declaration; }= record to =hosts=, =features=
-or =interfaces= under =sncs.localRegistrations=. The [[file:../src/types/registration.nix][registration schema]]
-supplies the local =file= label. Constructors do not publish hosts or
-invoke callbacks.
+Each [[file:../src/lib/constructors/][constructor]] in =inputs.sncs.lib= contributes a ={ name; declaration; }=
+record to =hosts=, =features=, =interfaces= or =nativeModules= under
+=sncs.localRegistrations=. The [[file:../src/types/registration.nix][registration schema]] supplies the local
+=file= label. The [[file:../src/lib/constructors/native-module.nix][native constructor]] requires at least one target field.
+Constructors do not publish hosts or invoke callbacks.
 
 * Private types and validation
 
@@ -34,6 +35,7 @@ The following functions live in =sncsInternal.helpers=:
   recordType = schema: optionType
   validateDeclaration = declarationType: check: rawDeclaration: checkedDeclaration
   validateHost = host: checkedHost
+  validateNativeModule = declaration: checkedDeclaration
   validateFeature = feature: checkedFeature
   validateInterface = interface: checkedInterface
   validateFeaturePermissions = blockedRoots: feature: checkedFeature
@@ -50,6 +52,8 @@ The following functions live in =sncsInternal.helpers=:
 - =validateInterface= checks the name, the type of every field and the
   presence of an output function for each output. It leaves option type
   internals and function bodies unevaluated.
+- =validateNativeModule= checks the name and requires at least one target
+  key. The [[file:../src/types/native-module.nix][variant type]] checks the selected value on demand.
 - =validateFeaturePermissions= rejects reads outside =nativeWrites= and
   writes to blocked roots. Call it with the [[file:../src/var/targets.nix][common roots]] at registration
   and with the target class's additional roots at selection.
@@ -59,7 +63,7 @@ The following functions live in =sncsInternal.helpers=:
 * Private composition and generation
 
 #+begin_example
-  buildCatalog = registrations: { host, feature, interface }
+  buildCatalog = registrations: { host, feature, interface, nativeModule }
   resolveHostFeatures = catalog: host: orderedFeatureRecords
   assembleHostModules = catalog: host: orderedModules
   mkLocalInterfaceModule = interface: nativeModule
@@ -67,11 +71,14 @@ The following functions live in =sncsInternal.helpers=:
 #+end_example
 
 - [[file:../src/lib/composition/catalog.nix][buildCatalog]] indexes the combined records. Duplicate names within an
-  index fail with both source labels.
+  index fail with both source labels, regardless of target class.
 - [[file:../src/lib/composition/resolve-host-features.nix][resolveHostFeatures]] returns the first occurrence of each requested
   feature in host order. A missing feature is an error.
-- [[file:../src/lib/composition/assemble-host-modules.nix][assembleHostModules]] checks requirements and target permissions and
-  returns source-labeled interface modules followed by feature modules.
+- [[file:../src/lib/composition/assemble-host-modules.nix][assembleHostModules]] checks requirements and permissions and selects
+  the native variants for the host. Its local =resolveRequests= helper
+  returns registration records in first-request order, separately for
+  =nativeImports= and =requires=. Assembly returns source-labeled native
+  imports, interface modules and feature modules in that order.
 - [[file:../src/lib/generation/interface.nix][mkLocalInterfaceModule]] takes an interface declaration and returns a
   module declaring typed inputs and read-only outputs.
 - [[file:../src/lib/generation/feature.nix][mkTargetFeatureModule]] takes a feature declaration, the host class and

@@ -17,7 +17,7 @@ layers use flake-parts, but each has its own =config= and =inputs=.
     var/              # Target classes and blocked native roots
     lib/
       exports.nix     # Contribute the pinned Nixpkgs library
-      constructors/   # Contribute mkHost, mkFeature and mkInterface
+      constructors/   # Contribute public constructors to flake.lib
       composition/    # Validate, index, select and assemble
       generation/     # Generate feature and interface modules
     compose/          # Contribute to flake.flakeModules.default
@@ -84,8 +84,33 @@ The read-only combined lists keep local entries first, then providers
 in the specified order. [[file:../src/compose/catalog.nix][catalog.nix]] derives one read-only catalog from
 these lists. A strict fold detects a repeated name while both source
 labels are available. Converting the list directly to a set would lose
-one of them. Reading any index checks all three: =host=, =feature= and
-=interface=. The combined lists and catalog stay in the consumer.
+one of them. Reading any index checks =host=, =feature=, =interface=
+and =nativeModule=. The combined lists and catalog stay in the consumer.
+
+** Native module metadata
+
+The [[file:../src/types/native-module.nix][native module type]] keeps the keys supplied by the author and the
+values checked by the submodule schema. Intersecting these sets preserves
+which targets are present across construction, local export and provider
+import. Checking =config ? nixosModule= on the unfiltered submodule
+would also find an omitted option. Reading =options.nixosModule.isDefined=
+can force a throwing definition.
+
+The catalog indexes each record once under =nativeModule.<name>=.
+Duplicate detection uses the name and source labels alone. Assembly
+looks up the record, checks that it has the requested target key and
+reads only that variant. Its option type checks the shape:
+
+#+begin_src nix
+  { lib, ... }:
+  lib.types.addCheck lib.types.raw lib.types.deferredModule.check
+#+end_src
+
+The raw type preserves one surviving definition without adding an
+=imports= wrapper at each registration boundary. Nix processes option
+properties before type checking, so a wrapper around the entire module
+can be consumed before this check. Keep wrappers inside =config= as
+shown in [[file:design.org][the authoring guide]].
 
 * NixOS publication
 
@@ -95,26 +120,34 @@ only the provider export does not perform this duplicate check.
 
 ** Before native evaluation
 
-For each requested output that a caller reads, the publisher checks the
-host name and class. [[file:../src/lib/composition/assemble-host-modules.nix][Assembly]] then:
+When a caller reads an output, the publisher checks the host name and
+class. [[file:../src/lib/composition/assemble-host-modules.nix][Assembly]] resolves the selected features in first-occurrence order
+and returns three groups of source-labeled modules to the pinned
+=nixpkgs.lib.nixosSystem=:
 
-1. Resolves selected features in first-occurrence order.
-2. Collects their =requires= lists, checks each name and generates one
-   local module per distinct interface. An unselected feature cannot
-   activate an interface. Neither can an =extends= entry.
-3. Checks class-specific permissions and generates a module for each
-   selected feature. Each module closes over =activeLocalNames=.
-4. Returns interface modules followed by feature modules, labeled with
-   their source files. The publisher passes these to the pinned
-   =nixpkgs.lib.nixosSystem=.
+1. Native imports. Scan each selected feature's =nativeImports= in order.
+   On first use, distinguish an unknown name from a registered module
+   missing the host's target. Both errors identify the first requester,
+   module name, class and host.
+2. Local interfaces. Resolve =requires= in the same first-request order
+   and report the first requester of a missing interface. Neither
+   unselected features nor =extends= entries activate interfaces.
+3. Features. Check class-specific permissions and generate each module
+   with the active interface names as static routing context.
 
-Assembly forces the active names and the module functions before
-wrapping each function in =lib.setDefaultModuleLocation=.
-Forcing just the wrappers would leave imports lazy and delay errors.
-These checks never invoke callbacks. Capturing the active names here
-also avoids a cycle: the evaluator needs the destination keys to build
-=config=. Looking them up through =_module.args= could depend on that
-same =config=.
+Native imports and local interfaces share a resolver. It checks each
+new name immediately and retains the record for assembly. Comparing
+names avoids comparing module functions or evaluating the unused target.
+
+Assembly forces the outer value of each module before returning the
+=lib.setDefaultModuleLocation= wrappers. Checking only the wrappers
+would delay lookup errors. Forcing entire modules could evaluate option
+values prematurely. The checks do not invoke module functions or feature
+callbacks.
+
+Capturing the active names here avoids a cycle: the evaluator needs the
+destination keys to build =config=. Looking them up via =_module.args=
+could depend on that same =config=.
 
 ** Inside the native evaluator
 
@@ -137,56 +170,41 @@ option values.
 
 * Planned extensions
 
-** Native imports
+** Step 4: standalone Home Manager
 
-Keep metadata separate from the module values. Index =nativeModules=
-by target class and registered name. The set of supplied target fields
-must survive constructor validation, local export and provider import.
-Detect duplicates from this metadata and report both source labels.
-Do not force either value to decide whether a target was supplied.
+SNCS will own the Home Manager input and set
+~home-manager.inputs.nixpkgs.follows = "nixpkgs";~ in its flake inputs.
+The publisher captures the evaluator and Nixpkgs from SNCS. It resolves
+=sncs.homeConfigurations.<output>.host= in the consumer's catalog,
+checks for class =homeManager= and reuses =assembleHostModules=.
+Standalone homes resolve every required interface locally.
 
-In particular, =options.<field>.isDefined= can force a throwing
-definition while Nix processes module properties. Conversely, a declared
-option can appear in =config= even if the author omitted it. Preserve
-which fields were supplied before normalizing the record. Do not use
-=deepSeq= on the declaration or the catalog's module values.
+The request supplies =system=. The publisher passes
+~inputs.nixpkgs.legacyPackages.${request.system}~ as =pkgs= to
+=home-manager.lib.homeManagerConfiguration= with the assembled modules.
+Home Manager may reimport Nixpkgs with its merged settings and overlays.
+A feature requesting =pkgs= sees the package set from that evaluation.
 
-At selection, check the requested module value with this option type:
+Declare =flake.homeConfigurations= as ~lib.types.lazyAttrsOf lib.types.raw~
+without an option default. Mapping an empty request set already gives
+={ }=. A second default would conflict if the consumer also imported
+Home Manager's flake-parts module. SNCS will leave =flake.homeModules=
+to consumers that opt in. Separate homes merge by output key; accessing
+one key with two surviving definitions fails.
 
-#+begin_src nix
-  { lib, ... }:
-  lib.types.addCheck lib.types.raw lib.types.deferredModule.check
-#+end_src
-
-The predicate accepts a function, an attribute set or a value accepted
-by =lib.types.path=. The raw type retains one surviving definition.
-Using =deferredModule= itself would combine definitions into a new
-module with =imports= at each validation boundary, even for one value.
-The shape check neither calls the module nor validates its target options.
-
-Collect names from selected features, retaining the first requester
-for diagnostics. Report the feature, requested name and target class
-if a variant is missing. Assemble the host in three groups:
-
-#+begin_example
-  nativeModules ++ interfaceModules ++ featureModules
-#+end_example
-
-Deduplicate native requests by name within this host and class. Leave
-nested imports and option merging to the target evaluator.
-
-** Bridges and forwarding
+** Step 5: bridges and forwarding
 
 Index =bridges= and =features= together, retaining their category.
-Resolve each selected bridge to a Home Manager host and a user name.
-Reject duplicate bindings for a user on the same parent. Leave account
-lookup to NixOS; assembly must not read the target configuration.
-SNCS owns the Home Manager input. When a parent selects bridges, include
-its NixOS integration once and set =home-manager.useGlobalPkgs= to true.
-Assemble each child with the parent's package set, its own =config= and
-=options=, and the routing context for that user. A separate publisher
-uses Home Manager's standalone evaluator with the request's =pkgs=.
-Both paths resolve the child host against the consumer's catalog.
+Resolve each selected bridge to a Home Manager host in the consumer's
+catalog and a user name. Reject duplicate bindings for a user on the
+same parent. Leave account lookup to NixOS; assembly must not read the
+target configuration.
+
+When a parent selects bridges, include Home Manager's NixOS integration
+once and set =home-manager.useGlobalPkgs= to true. Each child has its
+own =config=, =options= and routing context, but shares the parent's
+package set. Configure overlays on the parent. A bridge neither publishes
+a standalone home nor copies child overlays into the parent.
 
 The parent treats every forwarded name as a requirement. The child
 installs a forwarding module only for names it requires, in place of

@@ -71,6 +71,8 @@ files to Git so Nix can see them. From the repository root:
   nix eval --impure --json --file tests/default.nix laptop
   nix eval --impure --json --file tests/default.nix interfacePublication
   nix eval --impure --json --file tests/default.nix underscoreOutput
+  nix eval --impure --json --file tests/default.nix nativeOrder
+  nix eval --impure --json --file tests/default.nix nativePath
   bash tests/run.sh
 #+end_src
 
@@ -111,41 +113,50 @@ Running =nix flake check= alone does not run this suite.
 - [[file:../tests/publication.nix][Publication]]: read =class= alone for selection errors, then demand
   specific native settings for successful hosts. The =laptop= fixture
   selects [[file:../examples/features/source-host-laptop.nix][host-laptop]] and [[file:../examples/features/source-basic-settings.nix][basic-settings]]. The [[file:../examples/hosts/source-laptop.nix][full laptop example]] also
-  needs a bridge and native imports. The =derivation= test evaluates a
+  needs a bridge and private inputs. The =derivation= test evaluates a
   container's derivation path without building or activating it.
+- [[file:../tests/native-modules.nix][Native modules]]: check metadata without forcing unused targets, then
+  select valid, missing, malformed and throwing variants separately.
+  Require both source labels for duplicates, including registrations
+  with disjoint targets. Distinguish an unknown name from a missing
+  variant. Check the first requester and inspect order before merging.
+  Supply a malformed raw provider record as well as a constructor result:
+  a delayed constructor error can hide a missing consumer check.
+- [[file:../tests/native-publication.nix][Native publication]]: distinguish registration from selection with the
+  pinned minimal profile. Its absolute string differs from the literal
+  Nix path in =nativePath=. Check that the [[file:../tests/fixtures/native-module.nix][fixture]] stays a path across
+  export and that its settings reach the host. The [[file:../examples/native-modules/source-agenix.nix][agenix declaration]] test runs
+  with a fixture dependency. Check provider ownership, target arguments,
+  source labels, deduplication and independent permissions. Test =config=
+  wrappers against a competing definition so losing a priority changes
+  the outcome.
 
 * Acceptance cases for planned work
 
-** Native imports
+** Step 4: standalone Home Manager
 
-- Replace =unsupportedNativeImports= when the field is implemented.
-  Check its empty default. Reject invalid names, functions and raw
-  modules in the request list.
-- Reject a registration with no target. Accept disjoint target classes
-  under one name. Reject same-class duplicates with both source labels,
-  even without a publication request. Use throwing values to prove the
-  duplicate check needs only metadata.
-- Pair a working NixOS module with a throwing Home Manager value. Test
-  constructor, local export, provider import and NixOS publication.
-  Selecting the other variant must expose the error. Repeat with a
-  non-module value, and test a missing variant separately.
-- Pass a module function through a provider. Check that it remains a
-  function until native evaluation, retains its provider's inputs and
-  receives the target's arguments. Importing it grants no permissions.
-- Request =[ "X" "Y" ]= and =[ "Y" "Z" ]= from successive features.
-  Inspect the emitted modules: =X=, =Y=, =Z= once each, then interfaces,
-  then features. Test native list merging separately. A missing module
-  diagnostic must identify the first requester, module and class.
+- Publish the CLI tools home from [[file:design.org][design.org]] with SNCS's Home Manager
+  input. Check the account settings, selected packages and target
+  platform. Evaluate the same home for two systems without activation.
+- Reject a missing =host= or =system=, a request containing =pkgs=, an
+  unknown host and a NixOS host. Keep =system= out of =mkHost=.
+- Check the empty output and a key shared with =nixosConfigurations=.
+  Merge a manually published home under a different key. Demand a
+  conflicting entry and expect a duplicate-definition error. Repeat
+  with Home Manager's official flake-parts module explicitly imported.
+  Without it, SNCS must not declare =flake.homeModules=.
+- Select an overlay feature and read its package through another
+  feature's =requires.pkgs=. Check local interface contributions and
+  import a native Home Manager variant with a throwing NixOS variant.
+- Reject =specialisation= at registration, including on unused features.
+  Test =submoduleSupport=, =uninstall= and =home-files= at Home Manager
+  selection. Keep a NixOS-only case for the remaining class restrictions.
 
-** Home Manager and bridges
+** Step 5: bridges and forwarding
 
-- Use SNCS's Home Manager input for both paths. Check that two bridges
-  share one integration module and the parent's package set. For a
-  standalone request, verify that a package comes from its supplied
-  =pkgs= instead.
-- Publish different hosts under the same output key in both classes.
-  Reject missing standalone =pkgs=, unknown hosts and class mismatches.
-  Check that embedding alone creates no standalone output.
+- Check that two bridges share one integration module and the parent's
+  package set. Verify that a parent overlay reaches both homes and that
+  embedding alone adds no entry to =homeConfigurations=.
 - Check matching and conflicting home identity settings. Reject bridge
   name collisions and two bridges targeting one user on one parent.
 - Forward an output with a nested read-only default and an =apply= that
