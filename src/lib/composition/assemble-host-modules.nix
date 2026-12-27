@@ -10,63 +10,57 @@ let
     ;
   inherit (config.sncsInternal.var) blockedNativeRoots;
 
-  resolveNativeNames =
-    catalog: host: features:
+  # Resolve the first request in host order, before a later request can mask
+  # its diagnostic. Compare only names, never module values or callbacks.
+  resolveRequests =
+    field: lookup: features:
     let
       addFeature =
-        names: feature:
+        records: feature:
         let
           add =
-            seen: name:
-            let
-              record =
-                catalog.nativeModule.${name}
-                  or (throw "SNCS: ${feature.name} requests unknown native module ${name} on ${host.class} host ${host.name}");
-            in
-            if builtins.elem name seen then
-              seen
-            else if builtins.hasAttr (host.class + "Module") record.declaration then
-              seen ++ [ name ]
+            selected: name:
+            if builtins.any (record: record.name == name) selected then
+              selected
             else
-              throw "SNCS: ${feature.name} requests native module ${name} on host ${host.name}, but the module does not support ${host.class} (registered in ${record.file})";
+              let
+                record = lookup feature name;
+              in
+              builtins.seq record (selected ++ [ record ]);
         in
-        lib.foldl' add names feature.declaration.nativeImports;
+        lib.foldl' add records feature.declaration.${field};
     in
     lib.foldl' addFeature [ ] features;
 
-  assembleNative =
-    catalog: class: name:
+  resolveNative =
+    catalog: host: feature: name:
     let
-      record = catalog.nativeModule.${name};
+      record =
+        catalog.nativeModule.${name}
+          or (throw "SNCS: ${feature.name} requests unknown native module ${name} on ${host.class} host ${host.name}");
     in
-    {
-      inherit (record) file;
-      module =
-        builtins.addErrorContext "while selecting ${class} native module ${name} from ${record.file}:"
-          record.declaration.${class + "Module"};
-    };
+    if builtins.hasAttr (host.class + "Module") record.declaration then
+      record
+    else
+      throw "SNCS: ${feature.name} requests native module ${name} on host ${host.name}, but the module does not support ${host.class} (registered in ${record.file})";
 
-  requiredNames =
-    catalog: host: feature:
-    let
-      check =
-        name:
-        if builtins.hasAttr name catalog.interface then
-          name
-        else
-          throw "SNCS: ${feature.declaration.name} requires unknown interface ${name} on ${host.class} host ${host.name}";
-    in
-    map check feature.declaration.requires;
+  resolveInterface =
+    catalog: host: feature: name:
+    catalog.interface.${name}
+      or (throw "SNCS: ${feature.name} requires unknown interface ${name} on ${host.class} host ${host.name}");
 
-  assembleInterface =
-    catalog: name:
-    let
-      record = catalog.interface.${name};
-    in
-    {
-      inherit (record) file;
-      module = mkLocalInterfaceModule record.declaration;
-    };
+  assembleNative = class: record: {
+    inherit (record) file;
+    module =
+      builtins.addErrorContext
+        "while selecting ${class} native module ${record.name} from ${record.file}:"
+        record.declaration.${class + "Module"};
+  };
+
+  assembleInterface = record: {
+    inherit (record) file;
+    module = mkLocalInterfaceModule record.declaration;
+  };
 
   assembleFeature =
     class: context: feature:
@@ -88,16 +82,16 @@ in
     catalog: host:
     let
       features = resolveHostFeatures catalog host;
-      nativeNames = resolveNativeNames catalog host features;
-      nativeModules = map (assembleNative catalog host.class) nativeNames;
-      activeLocalNames = lib.unique (lib.concatMap (requiredNames catalog host) features);
-      interfaces = map (assembleInterface catalog) activeLocalNames;
-      featureModules = map (assembleFeature host.class { inherit activeLocalNames; }) features;
-      entries = nativeModules ++ interfaces ++ featureModules;
-      # Check selected modules before wrapping them in lazy imports. Only force
-      # the outer value: an attribute-set module may contain lazy option values.
-      checked = map (entry: builtins.seq entry.module true) entries;
+      native = resolveRequests "nativeImports" (resolveNative catalog host) features;
+      interfaces = resolveRequests "requires" (resolveInterface catalog host) features;
+      context.activeLocalNames = map (record: record.name) interfaces;
+      entries =
+        map (assembleNative host.class) native
+        ++ map assembleInterface interfaces
+        ++ map (assembleFeature host.class context) features;
     in
-    builtins.deepSeq activeLocalNames (builtins.deepSeq checked (map withLocation entries));
+    # Force each module before the location wrapper hides it in lazy imports.
+    # Leave its option values and function body for the target evaluator.
+    lib.foldl' (modules: entry: builtins.seq entry.module modules) (map withLocation entries) entries;
 
 }
