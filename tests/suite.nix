@@ -30,6 +30,8 @@ in
     ./registrations.nix
     ./feature-modules.nix
     ./names.nix
+    ./native-modules.nix
+    ./native-publication.nix
     ./interfaces.nix
     ./interface-modules.nix
   ];

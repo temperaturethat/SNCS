@@ -158,7 +158,6 @@ in
     emptyRequirement = checkFeature { requires = [ "" ]; };
     badExtendModule = checkFeature { extendModule = { }; };
     badExtension = checkFeature { extends = [ { } ]; };
-    unsupportedNativeImports = checkFeature { nativeImports = [ ]; };
     interfaceSpecialCollision = collision "lib" { specialRequires = [ "lib" ]; };
     interfaceNativeCollision = collision "networking" {
       nativeRequires = [ "networking" ];
@@ -172,6 +171,25 @@ in
           requires = [ "not-registered" ];
         })
       ]).class == "nixos";
+    # Registration order must not decide which requester appears in the error.
+    firstInterfaceRequester =
+      let
+        require =
+          name:
+          lib.mkFeature {
+            inherit name;
+            requires = [ "unavailable" ];
+          };
+        system = publish { } [ "zulu" "alpha" ] [ (require "alpha") (require "zulu") ];
+      in
+      system.nixosConfigurations.demo.class;
+    firstMissingInterface =
+      (withFeature {
+        requires = [
+          "zulu"
+          "alpha"
+        ];
+      } [ ]).class;
     unknownInterface =
       (withFeature {
         requires = [ "missing-interface" ];

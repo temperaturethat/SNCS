@@ -53,6 +53,7 @@ in
             hostFields = fields lists.hosts;
             featureFields = fields lists.features;
             interfaceFields = fields lists.interfaces;
+            nativeFields = fields lists.nativeModules;
           in
           hostFields ? class
           && hostFields ? features
@@ -61,11 +62,15 @@ in
           && featureFields ? commonModule
           && featureFields ? requires
           && featureFields ? extends
+          && featureFields ? nativeImports
           && featureFields ? extendModule
           && !(featureFields ? class)
           && interfaceFields ? inputs
           && interfaceFields ? outputs
-          && !(interfaceFields ? nativeWrites);
+          && !(interfaceFields ? nativeWrites)
+          && nativeFields ? nixosModule
+          && nativeFields ? homeManagerModule
+          && !(nativeFields ? commonModule);
       in
       checkSchema localRegistrations && checkSchema providers;
 
@@ -94,7 +99,10 @@ in
       let
         records = mergedRecords [ ];
       in
-      records.hosts == [ ] && records.features == [ ] && records.interfaces == [ ];
+      records.hosts == [ ]
+      && records.features == [ ]
+      && records.interfaces == [ ]
+      && records.nativeModules == [ ];
     hostInFeatureList = checkFeatures [ host ];
     featureInHostList = checkHosts [ feature ];
     duplicateFeatures =
@@ -166,11 +174,21 @@ in
           hosts = [ host ];
           features = [ shared ];
           interfaces = [ shared ];
+          nativeModules = [
+            {
+              inherit (host) name;
+              declaration = {
+                inherit (host) name;
+                nixosModule = throw "unused native module";
+              };
+            }
+          ];
         };
       in
       entries.host.machine.declaration.class == "nixos"
       && entries.feature.machine.declaration.nativeWrites == [ ]
-      && entries.interface.machine.declaration.outputs == { };
+      && entries.interface.machine.declaration.outputs == { }
+      && entries.nativeModule.machine.name == "machine";
     duplicateOneDefinition = checkHosts [
       host
       host
@@ -185,6 +203,7 @@ in
       declaration.nativeWrites == [ ]
       && declaration.requires == [ ]
       && declaration.extends == [ ]
+      && declaration.nativeImports == [ ]
       && declaration.extendModule { } == { }
       && declaration.nativeRequires == [ ]
       && declaration.specialRequires == [ ]

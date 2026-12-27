@@ -142,7 +142,8 @@ in
       && consumer.config.sncs.nixosConfigurations == { }
       && consumer.config.sncs.registrations.hosts == [ ]
       && consumer.config.sncs.registrations.features == [ ]
-      && consumer.config.sncs.registrations.interfaces == [ ];
+      && consumer.config.sncs.registrations.interfaces == [ ]
+      && consumer.config.sncs.registrations.nativeModules == [ ];
 
     noImplicitModules = !(hasModules [ ]);
     explicitModules = hasModules [ flake-parts.flakeModules.modules ];
@@ -184,6 +185,20 @@ in
           outputs = { };
         };
 
+    nativeModuleLeaf =
+      let
+        members = contribution ../src/lib/constructors/native-module.nix;
+        record =
+          builtins.head
+            (members.mkNativeModule {
+              name = "sample";
+              homeManagerModule = { };
+            }).sncs.localRegistrations.nativeModules;
+      in
+      builtins.attrNames members == [ "mkNativeModule" ]
+      && record.name == "sample"
+      && !(record.declaration ? nixosModule);
+
     privateHelpers =
       let
         helpers = extended.sncsInternal.helpers;
@@ -192,6 +207,8 @@ in
       && builtins.isFunction helpers.resolveHostFeatures
       && builtins.isFunction helpers.mkTargetFeatureModule
       && builtins.isFunction helpers.mkLocalInterfaceModule
+      && builtins.isFunction helpers.validateNativeModule
+      && !(extended.flake.lib ? validateNativeModule)
       && !(extended.flake.lib ? mkLocalInterfaceModule)
       && !(extended.flake ? sncsInternal)
       && !(extended.flake.lib ? buildCatalog);
@@ -205,6 +222,7 @@ in
       && builtins.isFunction members.mkHost
       && builtins.isFunction members.mkFeature
       && builtins.isFunction members.mkInterface
+      && builtins.isFunction members.mkNativeModule
       && members.types.str.check "data";
 
     lazyLibrary =
@@ -243,6 +261,7 @@ in
       && builtins.isFunction lib.mkHost
       && builtins.isFunction lib.mkFeature
       && builtins.isFunction lib.mkInterface
+      && builtins.isFunction lib.mkNativeModule
       && lib.types.str.check "sncs"
       &&
         lib.unique [

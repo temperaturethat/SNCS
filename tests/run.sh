@@ -44,6 +44,7 @@ check explicitModules
 check hostLeaf
 check featureLeaf
 check interfaceLeaf
+check nativeModuleLeaf
 check privateHelpers
 check mergedLibrary
 check lazyLibrary
@@ -180,10 +181,11 @@ check unselectedRequirement
 reject emptyRequirement 'not of type' declaration.requires
 reject badExtendModule 'not of type' declaration.extendModule
 reject badExtension 'not of type' declaration.extends
-reject unsupportedNativeImports 'does not exist' declaration.nativeImports
 reject providerOverlap 'SNCS: both cannot require and extend shared' both.nix
 reject interfaceSpecialCollision 'SNCS: conflicting key lib in test-feature'
 reject interfaceNativeCollision 'SNCS: conflicting key networking in test-feature'
+reject firstInterfaceRequester 'SNCS: zulu requires unknown interface unavailable on nixos host machine'
+reject firstMissingInterface 'SNCS: test-feature requires unknown interface zulu on nixos host machine'
 reject unknownInterface 'SNCS: test-feature requires unknown interface missing-interface' nixos machine
 reject undeclaredContribution 'SNCS: test-feature cannot extend personal-information'
 
@@ -205,6 +207,53 @@ check wrappedContribution
 reject hiddenContribution 'SNCS: hidden cannot extend unauthorized'
 reject orderedContribution 'SNCS: unsupported fragment wrapper in order'
 reject invalidContribution 'SNCS: invalid must return an attribute set'
+
+# native-modules.nix
+reject nativeProviderNoTargets 'SNCS: native module empty' 'at least one target' source.nix
+reject nativeProviderUnknown 'does not exist' sncs.providers declaration.typo
+reject nativeRawProviderInvalid 'not of type' sncs.providers declaration.nixosModule source.nix 42
+reject nativeProviderInvalid 'not of type' 'native module invalid' export.nix 42
+check nativeInvalidUnused
+check nativeHomeSelection
+check nativeDistinctNames
+check nativeOrder
+reject nativeMissing 'SNCS: first requests unknown native module missing' 'nixos host box'
+reject nativeOtherClass 'SNCS: client requests native module other' 'does not support nixos' 'host box' assembly.nix
+reject nativeUnsupportedHome 'SNCS: client requests native module system-only' 'does not support homeManager' 'host box' assembly.nix
+check nativeLazySelection
+reject nativeThrowingSelection 'forced the unused Home Manager variant'
+reject nativeInvalidSelection 'not of type' declaration.nixosModule 42
+check nativeRequests
+reject nativeRequestEmpty 'not of type' declaration.nativeImports non-empty
+reject nativeRequestReserved 'not of type' declaration.nativeImports underscore
+reject nativeRequestFunction 'not of type' declaration.nativeImports
+reject nativeRequestModule 'not of type' declaration.nativeImports
+reject nativeRequestPath 'not of type' declaration.nativeImports
+reject nativeDisjointDuplicate 'SNCS: duplicate native module driver' local.nix export.nix
+reject nativeDuplicate 'SNCS: duplicate native module driver' duplicate.nix export.nix
+reject nativeDuplicateNixos 'SNCS: duplicate native module driver' source.nix other.nix
+check nativeBothTargets
+check nativeExport
+check nativeRoundTrip
+reject nativeEmptyLocal 'SNCS: native module empty' 'at least one target' local.nix
+reject nativeProviderMismatch 'SNCS: registration name other' driver source.nix
+reject nativeMissingName 'has no value defined' declaration.name
+check nativeConstructor
+reject nativeMissingTarget 'SNCS: native module missing' 'at least one target'
+reject nativeInvalidName 'not of type' declaration.name
+reject nativeUnknownField 'does not exist' declaration.typo
+
+# native-publication.nix
+check nativeConfigForce
+check nativeConfigDefault
+check nativeConfigDisabled
+check nativeConfigMerge
+check nativeProfile
+check nativePath
+check nativePublication
+check nativeProvenance
+check nativeNoImplicitRead
+reject nativeNoImplicitWrite 'SNCS: client cannot write driver'
 
 # publication.nix
 check registrationOnly

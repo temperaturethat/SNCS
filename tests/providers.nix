@@ -101,6 +101,7 @@ in
           "features"
           "hosts"
           "interfaces"
+          "nativeModules"
         ]
       && !(combined.config.flake ? catalog);
 
@@ -139,7 +140,10 @@ in
       let
         entries = providerCatalog [ { } ];
       in
-      entries.host == { } && entries.feature == { } && entries.interface == { };
+      entries.host == { }
+      && entries.feature == { }
+      && entries.interface == { }
+      && entries.nativeModule == { };
     partialProviders =
       (publish (inputs: [
         { inherit (inputs.a.sncs) features; }
@@ -188,9 +192,11 @@ in
         "features"
         "hosts"
         "interfaces"
+        "nativeModules"
       ]
       && a.sncs.hosts == [ ]
       && a.sncs.interfaces == [ ]
+      && a.sncs.nativeModules == [ ]
       &&
         builtins.sort builtins.lessThan (map (record: record.name) a.sncs.features) == [
           "domain"
