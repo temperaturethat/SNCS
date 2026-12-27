@@ -37,6 +37,7 @@ reject() {
 
 # authoring.nix
 check nixosLeaf
+check homeLeaf
 check registrationsLeaf
 check consumerOptions
 check noImplicitModules
@@ -61,6 +62,7 @@ reject invalidCallback 'not of type' declaration.nixosModule
 reject invalidFeatureName 'not of type' declaration.name
 reject invalidSpecial 'not of type' declaration.specialRequires
 reject noReadPermission 'SNCS: unmatched cannot read networking'
+reject blockedSpecialisation 'SNCS: unused cannot request specialisation'
 reject blockedUnused 'SNCS: forbidden cannot request _module'
 reject restrictedHostClass 'not of type' declaration.class homeManager
 reject targetSpecificRoot 'SNCS: test cannot request exampleRoot'
@@ -76,7 +78,7 @@ reject featureInHostList 'has no value defined' sncs.localRegistrations.hosts de
 reject duplicateFeatures 'SNCS: duplicate feature test' first.nix second.nix
 check separateRegistrations
 reject customFeatureFactory 'does not exist' mkModule direct.nix
-reject directBlocked 'SNCS: test cannot request specialisation'
+reject directBlocked 'SNCS: test cannot request image'
 reject directUndeclaredWrite 'SNCS: test cannot write networking'
 check directFeature
 check nameNamespaces
@@ -257,6 +259,8 @@ reject nativeNoImplicitWrite 'SNCS: client cannot write driver'
 
 # publication.nix
 check registrationOnly
+reject nixosRejectPkgs 'does not exist' sncs.nixosConfigurations.demo.pkgs
+reject nixosRejectModule 'not of type' sncs.nixosConfigurations.demo 'SNCS attribute record' _module
 reject missingHost 'SNCS: unknown host example'
 reject wrongClass 'SNCS: expected nixos host example'
 reject duplicateHosts 'SNCS: duplicate host example' alpha beta
@@ -270,6 +274,38 @@ reject unknownNativeOption 'does not exist' missingSNCSOption
 check specialArguments
 check duplicateRequest
 check derivation
+
+# home-publication.nix
+check homeSharedKey
+check homeOverlay
+check homeDerivation
+reject homeMissingFeature 'SNCS: unknown feature missing for host standalone'
+reject homeMissingNative 'SNCS: reader requests unknown native module absent on homeManager host standalone'
+reject homeWrongTarget 'SNCS: reader requests native module other' 'does not support homeManager' homes.nix
+reject homeHostSystem 'does not exist' declaration.system
+reject homeSubmodule 'SNCS: reserved cannot request submoduleSupport'
+reject homeUninstall 'SNCS: reserved cannot request uninstall'
+reject homeFiles 'SNCS: reserved cannot request home-files'
+check homeUnselected
+reject homeForbiddenWrite 'SNCS: unlisted cannot write home'
+check emptyHomes
+check homeSchema
+check mixedHomes
+reject homeConflict 'defined multiple times' flake.homeConfigurations.demo
+reject homeOfficialConflict 'defined multiple times' flake.homeConfigurations.demo
+reject duplicateHomeCatalog 'SNCS: duplicate host standalone'
+reject homeUnknown 'SNCS: unknown host absent for demo'
+reject homeClass 'SNCS: expected homeManager host standalone for demo'
+reject homeMissingHost 'has no value defined' sncs.homeConfigurations.demo.host
+reject homeMissingSystem 'has no value defined' sncs.homeConfigurations.demo.system
+reject homeInvalidSystem 'SNCS: unsupported system not-a-platform for demo'
+reject homeEmptySystem 'not of type' sncs.homeConfigurations.demo.system
+reject homeRejectPkgs 'does not exist' sncs.homeConfigurations.demo.pkgs
+reject homeRejectModule 'not of type' sncs.homeConfigurations.demo 'SNCS attribute record' _module
+reject homeRejectArgs 'does not exist' sncs.homeConfigurations.demo.extraSpecialArgs
+reject homeReservedHost 'not of type' sncs.homeConfigurations.demo.host underscore
+check homeLazy
+check standaloneHome
 
 # Enumerating names does not force the expected failures. Keep duplicates
 # in the sorted runner output so skipped and repeated cases both fail.

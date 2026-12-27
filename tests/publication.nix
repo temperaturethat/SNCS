@@ -15,7 +15,10 @@ let
     ../examples/features/source-host-laptop.nix
     ../examples/features/source-basic-settings.nix
   ];
-  laptop = publish ([ (register machine) ] ++ baseModules);
+  laptopModules = [ (register machine) ] ++ baseModules;
+  laptop = publish laptopModules;
+  requestWith =
+    extra: (publish (laptopModules ++ [ { sncs.nixosConfigurations.demo = extra; } ])).class;
   request = {
     sncs.nixosConfigurations.demo.host = "example";
   };
@@ -45,7 +48,13 @@ in
         "laptop"
         "thattemperature"
       ]
-      && outputs.nixosConfigurations == { };
+      && outputs.nixosConfigurations == { }
+      && outputs.homeConfigurations == { };
+    nixosRejectPkgs = requestWith { pkgs = { }; };
+    nixosRejectModule = requestWith {
+      _module.check = false;
+      pkgs = { };
+    };
     missingHost = (publish [ ]).class;
     wrongClass = (publish [ (register (machine // { class = "homeManager"; })) ]).class;
     duplicateHosts =

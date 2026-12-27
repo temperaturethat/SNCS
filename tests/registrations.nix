@@ -142,7 +142,7 @@ in
       }).config.networking.hostName;
     directBlocked =
       (selectDeclaration {
-        nativeWrites = [ "specialisation" ];
+        nativeWrites = [ "image" ];
         nixosModule = _: throw "callback evaluated before permissions";
       }).class;
     directUndeclaredWrite =

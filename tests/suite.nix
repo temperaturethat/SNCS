@@ -26,6 +26,7 @@ in
   imports = [
     ./authoring.nix
     ./publication.nix
+    ./home-publication.nix
     ./providers.nix
     ./registrations.nix
     ./feature-modules.nix

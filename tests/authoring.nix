@@ -84,6 +84,7 @@ in
           flake-parts.flakeModules.flakeModules
           ../src/options/internal.nix
           ../src/types/name.nix
+          ../src/types/record.nix
           ../src/compose/nixos.nix
         ];
         consumer = evaluate [
@@ -92,6 +93,32 @@ in
         ];
       in
       !(provider ? sncs) && consumer.sncs.nixosConfigurations.demo.host == "laptop";
+
+    homeLeaf =
+      let
+        provider = evaluate [
+          flake-parts.flakeModules.flakeModules
+          ../src/options/internal.nix
+          ../src/types/name.nix
+          ../src/types/record.nix
+          ../src/compose/home-manager.nix
+        ];
+        consumer = evaluate [
+          provider.flake.flakeModules.default
+          {
+            sncs.homeConfigurations.demo = {
+              host = "home";
+              system = "aarch64-linux";
+            };
+          }
+        ];
+      in
+      !(provider ? sncs)
+      &&
+        consumer.sncs.homeConfigurations.demo == {
+          host = "home";
+          system = "aarch64-linux";
+        };
 
     registrationsLeaf =
       let
@@ -140,6 +167,7 @@ in
       !(extended ? sncs)
       && !(consumer.options ? sncsInternal)
       && consumer.config.sncs.nixosConfigurations == { }
+      && consumer.config.sncs.homeConfigurations == { }
       && consumer.config.sncs.registrations.hosts == [ ]
       && consumer.config.sncs.registrations.features == [ ]
       && consumer.config.sncs.registrations.interfaces == [ ]
@@ -204,6 +232,8 @@ in
         helpers = extended.sncsInternal.helpers;
       in
       builtins.isFunction helpers.buildCatalog
+      && builtins.isFunction helpers.resolveHost
+      && !(extended.flake.lib ? resolveHost)
       && builtins.isFunction helpers.resolveHostFeatures
       && builtins.isFunction helpers.mkTargetFeatureModule
       && builtins.isFunction helpers.mkLocalInterfaceModule
@@ -319,6 +349,12 @@ in
       }
     );
 
+    blockedSpecialisation = builtins.isAttrs (
+      lib.mkFeature {
+        name = "unused";
+        nativeWrites = [ "specialisation" ];
+      }
+    );
     blockedUnused = builtins.isAttrs (
       lib.mkFeature {
         name = "forbidden";
