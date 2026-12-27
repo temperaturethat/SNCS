@@ -2,14 +2,14 @@
 
 * What works today
 
-The Simple Nix Configuration System (SNCS) composes NixOS configurations
-with flake-parts. A host selects named features. A publication request
-chooses which host to evaluate and what to call the result.
+The Simple Nix Configuration System (SNCS) composes NixOS and standalone
+Home Manager configurations with flake-parts. A host selects named
+features. A publication request chooses which host to evaluate and what
+to call the result.
 
 Use =mkHost=, =mkFeature=, =mkInterface= and =mkNativeModule= to register
-local declarations or share them across flakes. SNCS publishes NixOS
-hosts. You can register Home Manager hosts and native module variants,
-but Home Manager publication and bridges are still planned.
+local declarations or share them across flakes. Embedding a home in
+NixOS through an SNCS bridge is still planned.
 
 See [[file:architecture.org][architecture]] for evaluation boundaries, [[file:helpers.org][helper contracts]] for private
 functions and [[file:development.org][development]] for the workflow and test commands.
@@ -61,10 +61,13 @@ classes can be registered. A host accepts no native modules, option
 definitions, =system= or =standalone= field. Put machine settings in
 named features.
 
-Use =sncs.nixosConfigurations.<output>.host= to select a registered
-host. Requests default to an empty set. An unknown host, wrong class or
-missing selected feature is an error. Only explicit selections enable
-features. SNCS keeps the first occurrence of each name in =features=.
+For NixOS, set =sncs.nixosConfigurations.<output>.host=. For a
+[[*Standalone Home Manager][standalone home]], set =host= and =system= under
+=sncs.homeConfigurations.<output>=. Both request sets default to ={ }=.
+Each request is a record. Unknown fields and =_module= are rejected.
+An unknown host, wrong class or missing selected feature is an error.
+Only explicit selections enable features. SNCS keeps the first
+occurrence of each name in =features=.
 The resulting module order can affect native merges, but does not
 schedule callbacks. Nix evaluates values on demand.
 
@@ -143,11 +146,11 @@ bootable machine still needs boot and filesystem configuration.
 
 ** Provider compatibility
 
-Providers and consumers must use compatible SNCS schemas. The consumer
-checks the exported records, including defaults the provider added.
-An unknown field is an error even when its value is an empty list. For
-example, an older consumer that does not recognize =nativeImports= cannot
-accept a feature exporting ~nativeImports = [ ];~.
+Before the first release, SNCS makes no compatibility guarantees across
+revisions. The consumer checks the full provider schema, including fields
+filled in by defaults. It rejects unknown fields even when empty. For
+example, a consumer without bridge support rejects ~bridges = [ ];~.
+Upgrade the consumer first or pin both flakes to the same revision.
 
 When A declares an input named =sncs=, B can share its own SNCS revision
 with A by setting this in B's =flake.nix=:
@@ -181,8 +184,8 @@ This aligns the input revisions. B still selects A through
 
 All four callbacks are optional functions. Each receives one attribute
 set, =requires=, and defaults to ~_: { }~. On NixOS, =commonModule= and
-=nixosModule= return native option definitions. The planned Home Manager
-evaluator pairs =commonModule= with =homeManagerModule= instead. Keep
+=nixosModule= return native option definitions. Home Manager pairs
+=commonModule= with =homeManagerModule= instead. Keep
 =imports= and option declarations out of these fragments.
 
 Use =extendModule= to contribute interface inputs. Its result is keyed
@@ -196,13 +199,14 @@ also appear in that feature's =nativeWrites=. Writing
 stay flat, so a feature can declare permissions used by different
 target callbacks. Permissions apply to one feature at a time.
 
-- All declarations, including unselected ones, must satisfy the read
-  subset rule and must not request =_module= or =sncs= in either list.
-- A feature selected for NixOS must also omit =home-manager=,
-  =specialisation= and =image= from both lists, even if no callback
-  uses them. These roots can introduce other configurations. Home
-  Manager has no additional blocked roots yet. Step 4 changes both
-  the list and when SNCS checks =specialisation=.
+- Registration checks the read subset rule and rejects =_module=,
+  =sncs= and =specialisation= in either list, even on unused features.
+  Both targets can introduce nested configurations via =specialisation=.
+- Selection checks both lists against the host class, even for roots
+  that the callbacks never use. NixOS reserves =home-manager= and =image=.
+  Home Manager reserves =submoduleSupport= for integration, =uninstall=
+  for removal and =home-files= for the assembled package of managed
+  files. Contribute files through =home.file= or =xdg.configFile= instead.
 - An unused =nativeWrites= entry need not exist on the current target.
   For example, [[file:../examples/features/source-basic-settings.nix][basic-settings]] lists =home= and =system= but only emits
   the relevant namespace on each target.
@@ -392,7 +396,7 @@ For example, this feature adds =pkgs.projectTool= as an alias for
 #+end_src
 
 Select =project-overlay= on the host that supplies the package set.
-On NixOS, another selected feature can request =pkgs= through
+On either target, another selected feature can request =pkgs= through
 =specialRequires= and use =requires.pkgs.projectTool=. The overlay
 feature does not need to precede the consumer in the host list.
 
@@ -530,14 +534,13 @@ option definitions when their relative order matters.
 The [[file:syncthing.org][Syncthing example]] shows how a feature imports the agenix module,
 reads a runtime path and contributes it to an interface.
 
-* Step 4: standalone Home Manager (planned)
+* Standalone Home Manager
 
-SNCS will pin Home Manager and make it follow SNCS's Nixpkgs input.
-Consumers and providers will need their own Home Manager input only if
-they use it directly. The publication option below is not available yet.
+SNCS pins Home Manager and makes it follow SNCS's Nixpkgs input.
+Consumers and providers need their own Home Manager input only if they
+use it directly. Standalone homes resolve their interfaces locally.
 
-A standalone home receives no forwarded interfaces. This planned
-example selects the [[file:../examples/features/source-cli-tools.nix][CLI tools]] feature without Syncthing, so it needs
+This example selects the [[file:../examples/features/source-cli-tools.nix][CLI tools]] feature without Syncthing, so it needs
 neither a secrets provider nor private device IDs:
 
 #+begin_src nix
@@ -561,7 +564,7 @@ neither a secrets provider nor private device IDs:
   }
 #+end_src
 
-The example will publish =homeConfigurations.thattemperature=.
+The example publishes =homeConfigurations.thattemperature=.
 The request takes exactly two fields:
 
 - =host= selects a registered host of class =homeManager=. The features
@@ -570,75 +573,95 @@ The request takes exactly two fields:
   from the evaluating machine, which may be a different platform.
 
 Both fields are required. The request takes no =pkgs= or =extraSpecialArgs=.
-You can publish the same host for different platforms. SNCS will pass
+You can publish the same host for different platforms. SNCS passes
 the initial package set to Home Manager. Select any overlay features on
 this standalone host. Callbacks requesting =pkgs= receive the effective
 Home Manager package set, including those overlays.
 
 The same key can appear in =nixosConfigurations= and =homeConfigurations=.
 Consumers may also define their own homes alongside SNCS homes under
-other keys. SNCS will not enable =flake.homeModules=.
+other keys. SNCS leaves =flake.homeModules= to consumers that import
+Home Manager's flake-parts module explicitly.
 
-** Changes to feature permissions
+To check the resulting home without building it, run this in the
+consumer flake:
 
-Step 4 will move =specialisation= into the common blocklist alongside
-=_module= and =sncs=. Both targets support nested configurations there,
-so requesting that root will fail at registration, even for an unselected
-feature. NixOS will keep =home-manager= and =image= as additional roots
-checked at selection.
-
-For a selected Home Manager feature, SNCS will also reject these roots
-in both =nativeRequires= and =nativeWrites=:
-
-- =submoduleSupport= controls embedding and package installation.
-- =uninstall= prepares the environment for removal on activation.
-- =home-files= is the assembled package of managed files. Contribute
-  individual files through =home.file= or =xdg.configFile= instead.
-
-These checks apply to feature declarations. Trusted native modules
-still run with their normal arguments and permissions.
+#+begin_src sh
+  nix eval --raw .#homeConfigurations.thattemperature.config.home.username
+#+end_src
 
 * Step 5: bridges and forwarding (planned)
 
-The planned =mkBridge= constructor binds a registered Home Manager host
-to a NixOS user. It takes ={ name; host; user; forward; }=.
-In the [[file:../examples/bridges/source-thattemperature.nix][bridge example]], =name= identifies the generated feature, =host=
-selects the Home Manager definition and =user= identifies the NixOS
-account. The bridge embeds the definition under
-=home-manager.users.<user>=. The home definition can set
-=home.username= and =home.homeDirectory= explicitly when they match
-the values supplied by the NixOS account. These settings do not create
-that account.
+A bridge embeds a registered Home Manager host in a NixOS configuration.
+The following example shows the planned API. The bridge, home host
+and NixOS account can have different names:
 
-The =forward= list names the interfaces inherited from the NixOS host.
-The [[file:syncthing.org][worked example]] shows the parent supplying a secret path to a home
-without enabling the corresponding service on the parent.
+#+begin_src nix
+  { inputs, ... }:
+  inputs.sncs.lib.mkBridge {
+    name = "alice-home";
+    host = "personal";
+    user = "alice";
+    forward = [ "personal-information" ];
+  }
+#+end_src
 
-Each name in =forward= is a parent-side interface requirement. The
-interface is activated on the NixOS parent because the bridge itself
-consumes it, even when no other parent feature reads that interface.
+=mkBridge= requires =name=, =host= and =user=. The only optional field,
+=forward=, is a list of interface names that defaults to =[ ]=. The
+bridge name, host reference and interface names follow the usual SNCS
+rules: each must be nonempty and must not start with an underscore.
+=user= is a nonempty NixOS account key, not an SNCS identifier. Both
+the constructor and the consumer reject unknown fields and =_module=.
+
+Select =alice-home= in the NixOS host's =features= list. The bridge looks
+up the registered =homeManager= host =personal= and embeds its modules
+under =home-manager.users.alice=. It needs no standalone publication and
+adds no entry to =homeConfigurations=.
 
 Only NixOS hosts may select bridges. Bridge names share the feature
-namespace, so they must be unique across bridges and ordinary features.
-Two bridges on the same parent cannot bind the same NixOS user.
+namespace. Repeating a name selects it once. Two distinct bridges on
+the same parent cannot bind the same account key.
 
-Only the selected child features' =requires= activate interfaces in
-the home. For each required name in =forward=, import the forwarding
-module *instead of* the local interface module. It exposes the same
-read-only output names and no inputs. A declared requirement counts
-even if the callback never evaluates the output.
+** Account and packages
 
-For example, remove =syncthing= from the example home while leaving
-=syncthing-secrets= in =forward=. The parent still activates that
-interface. No remaining child feature requires it, so the child
-declares no options for it. Reject local contributions to all names in
-=forward=, including this unread interface. Report the feature,
-interface and destination user.
+Define a valid =users.users.alice= account on the parent. Contributing
+packages alone does not satisfy NixOS account requirements.
+Home Manager inherits the account's =name= and =home=. A home
+also used standalone may set matching values explicitly. SNCS checks the
+final =home.username= and =home.homeDirectory= against the account, even
+if a feature uses =lib.mkForce=. The account key need not be the login
+name: if =users.users.alice.name= is =alicia=, the expected username is
+=alicia=.
 
-A forwarded output has exactly the parent's final value. The child
-neither recomputes it nor applies its type transformations a second time.
+When a host selects one or more bridges, SNCS imports Home Manager's
+NixOS integration once for the host and enables both options:
 
-SNCS enables ~home-manager.useGlobalPkgs = true;~ for embedded homes.
-Select overlay features on the NixOS parent, not on the embedded home.
-The bridge does not propagate overlays. All homes sharing that package
-set see the changes. Embedding alone adds no entry to =homeConfigurations=.
+- =home-manager.useGlobalPkgs= shares the parent's package set. Select
+  overlay features on the parent. Home Manager rejects child definitions
+  of =nixpkgs.overlays= and =nixpkgs.config= in this mode.
+- =home-manager.useUserPackages= installs each home's packages through
+  =users.users.<user>.packages=. Keep declaring packages in
+  =home.packages= as usual.
+
+Neither setting affects standalone publication. SNCS adds no integration
+module to a parent that selects no bridges.
+
+** Forwarding interface outputs
+
+The example bridge activates =personal-information= on the parent.
+Select its contributor there too. In the child, a feature that requires
+this interface reads the parent's outputs via =requires.personal-information=.
+The child has no local inputs for that interface. It computes other
+required interfaces locally unless the bridge forwards them too.
+
+The [[file:../examples/bridges/source-thattemperature.nix][Syncthing bridge]] also forwards =syncthing-secrets=. Remove =syncthing=
+from the [[file:../examples/hosts/source-home-manager.nix][home]] and leave the bridge unchanged: the parent still activates
+=syncthing-secrets=, but the home declares no options for it because no
+remaining feature requires it. A child cannot contribute to any name in
+=forward=, even one it never requires. See [[file:syncthing.org][the worked example]] for how the
+home receives secret paths without enabling Syncthing on the parent.
+
+Forward final values, not Nix module definitions. The child does not
+run the parent's output function or type transformations again. Avoid
+outputs that resemble module properties at the top level: SNCS does not
+guarantee that such values survive forwarding unchanged.

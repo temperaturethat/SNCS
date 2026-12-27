@@ -1,8 +1,7 @@
 #+TITLE: Syncthing in an embedded home (planned)
 
-SNCS already supports native module registration and NixOS publication.
-This example needs [[file:design.org][bridges and forwarding]] (step 5). Standalone Home
-Manager publication (step 4) will not supply a parent or forward secrets.
+This example needs [[file:design.org][bridges and forwarding]] (step 5). SNCS can already
+publish a standalone home, but it has no NixOS parent to supply secrets.
 
 Paths below are relative to =examples/=. The agenix and Syncthing snippets
 are excerpts. Use the linked source files instead of registering the
@@ -90,8 +89,12 @@ The [[file:../examples/hosts/source-laptop.nix][laptop host]] selects the person
 interfaces in =forward=: [[file:../examples/interfaces/source-personal-information.nix][personal-information]], [[file:../examples/interfaces/source-syncthing-private.nix][syncthing-private]] and
 [[file:../examples/interfaces/source-syncthing-secrets.nix][syncthing-secrets]]. Only the child enables the service.
 
-The example host assumes the account already exists. To declare it
-through SNCS instead, register this feature in =my-features= and add
+Keep the three contributors on the laptop. Leave their names commented
+out in the home: enabling them there would write to forwarded interfaces.
+
+The [[file:../examples/features/source-home-thattemperature.nix][home feature]] specifies =thattemperature= and =/home/thattemperature=.
+The NixOS account must match both values. If the account does not exist,
+register this feature in =my-features= and add
 =user-thattemperature= to your copy of the laptop's =features= list:
 
 #+begin_src nix
@@ -128,7 +131,8 @@ and private files described above separately.
   }
 #+end_src
 
-The embedded home will use the NixOS package set. If it needs an overlay,
-select the overlay feature on the laptop. The bridge will not add an
-entry to =homeConfigurations=. The laptop still needs its own boot and
+The [[file:../examples/features/source-cli-tools.nix][CLI tools]] feature uses the laptop's package set. Select any overlay
+features on the laptop. NixOS installs the home's package environment
+through =users.users.thattemperature.packages=. The bridge adds no entry
+to =homeConfigurations=. The laptop still needs its own boot and
 filesystem settings.

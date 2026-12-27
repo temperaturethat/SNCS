@@ -25,11 +25,12 @@ layers use flake-parts, but each has its own =config= and =inputs=.
       registrations.nix
       catalog.nix
       nixos.nix
+      home-manager.nix
 #+end_example
 
 In SNCS, =config.sncsInternal= holds =types=, =var= and =helpers=.
 The exported adapter captures these private dependencies and the
-pinned evaluator. Its inner module receives the participating flake's
+pinned evaluators. Its inner module receives the participating flake's
 configuration. The participating flake needs no =sncsInternal= options.
 
 The type of =flake.lib= is ~lazyAttrsOf raw~. Independent definitions
@@ -112,18 +113,23 @@ properties before type checking, so a wrapper around the entire module
 can be consumed before this check. Keep wrappers inside =config= as
 shown in [[file:design.org][the authoring guide]].
 
-* NixOS publication
+* Publishing hosts
 
-[[file:../src/compose/nixos.nix][nixos.nix]] declares the request option and maps it to the output set.
-Demanding the set forces the catalog even for zero requests. Reading
+[[file:../src/compose/nixos.nix][nixos.nix]] and [[file:../src/compose/home-manager.nix][home-manager.nix]] each map a request set to an output set.
+Demanding either set checks the catalog even for zero requests. Reading
 only the provider export does not perform this duplicate check.
+
+Both request types use [[file:../src/types/record.nix][recordType]]. A plain submodule would let a request
+set ~_module.check = false;~ and silently ignore unknown fields. The
+record check rejects =_module= before submodule evaluation. Requests
+can still combine fields from separate definitions.
 
 ** Before native evaluation
 
-When a caller reads an output, the publisher checks the host name and
-class. [[file:../src/lib/composition/assemble-host-modules.nix][Assembly]] resolves the selected features in first-occurrence order
-and returns three groups of source-labeled modules to the pinned
-=nixpkgs.lib.nixosSystem=:
+When a caller reads one output, [[file:../src/lib/composition/resolve-host.nix][resolveHost]] checks the host name and
+class. [[file:../src/lib/composition/assemble-host-modules.nix][Assembly]] resolves the selected features in first-occurrence order.
+Both publishers pass three groups of source-labeled modules to their
+native evaluator:
 
 1. Native imports. Scan each selected feature's =nativeImports= in order.
    On first use, distinguish an unknown name from a registered module
@@ -168,16 +174,13 @@ filtering to active names. Only surviving definitions go under
 =sncs.inputs=. The native evaluator merges the fragments and checks the
 option values.
 
-* Planned extensions
+** Choosing the evaluator
 
-** Step 4: standalone Home Manager
+The NixOS publisher calls =nixpkgs.lib.nixosSystem= with the assembled
+modules. A machine feature normally supplies =nixpkgs.hostPlatform=.
 
-SNCS will own the Home Manager input and set
-~home-manager.inputs.nixpkgs.follows = "nixpkgs";~ in its flake inputs.
-The publisher captures the evaluator and Nixpkgs from SNCS. It resolves
-=sncs.homeConfigurations.<output>.host= in the consumer's catalog,
-checks for class =homeManager= and reuses =assembleHostModules=.
-Standalone homes resolve every required interface locally.
+For a standalone home, the publisher captures Home Manager and Nixpkgs
+from SNCS. Home Manager's Nixpkgs input follows SNCS's Nixpkgs input.
 
 The request supplies =system=. The publisher passes
 ~inputs.nixpkgs.legacyPackages.${request.system}~ as =pkgs= to
@@ -185,36 +188,84 @@ The request supplies =system=. The publisher passes
 Home Manager may reimport Nixpkgs with its merged settings and overlays.
 A feature requesting =pkgs= sees the package set from that evaluation.
 
-Declare =flake.homeConfigurations= as ~lib.types.lazyAttrsOf lib.types.raw~
+SNCS declares =flake.homeConfigurations= as ~lazyAttrsOf raw~
 without an option default. Mapping an empty request set already gives
 ={ }=. A second default would conflict if the consumer also imported
-Home Manager's flake-parts module. SNCS will leave =flake.homeModules=
+Home Manager's flake-parts module. SNCS leaves =flake.homeModules=
 to consumers that opt in. Separate homes merge by output key; accessing
 one key with two surviving definitions fails.
 
-** Step 5: bridges and forwarding
+* Step 5: bridges and forwarding (planned)
 
-Index =bridges= and =features= together, retaining their category.
-Resolve each selected bridge to a Home Manager host in the consumer's
-catalog and a user name. Reject duplicate bindings for a user on the
-same parent. Leave account lookup to NixOS; assembly must not read the
-target configuration.
+** Selection
 
-When a parent selects bridges, include Home Manager's NixOS integration
-once and set =home-manager.useGlobalPkgs= to true. Each child has its
-own =config=, =options= and routing context, but shares the parent's
-package set. Configure overlays on the parent. A bridge neither publishes
-a standalone home nor copies child overlays into the parent.
+Add =bridges= as a registration list with an empty default. Keep the
+provider schema strict. Older consumers reject the new field even when
+empty. See [[file:design.org][provider compatibility]] for input alignment.
 
-The parent treats every forwarded name as a requirement. The child
-installs a forwarding module only for names it requires, in place of
-the local module. Keep the full forwarding list for rejecting writes,
-including writes to forwarded names the child never reads.
+Index features and bridges together, retaining the category and source
+label. Resolve the parent's feature list in first-occurrence order.
+A bridge requests its =forward= names at its position in that list, just
+as a feature requests =requires=. Deduplicate by interface name and report
+the first requester on lookup failure. This order does not schedule
+callbacks or give one user's configuration priority over another's.
 
-Only the forwarding module needs =osConfig=. The parent has already
-checked and merged each output. Repeating that merge in the child could
-apply a transformation twice or redefine a read-only default. To retain
-the exact value, the proposed child option is read-only and raw. Use
-~default = { value = parentValue; };~ and ~apply = box: box.value;~
-so that Nix cannot mistake a payload's =_type= for a wrapper. The child
-declares no inputs for a forwarded interface.
+Resolve each selected bridge's =host= in the consumer's catalog. Require
+class =homeManager=. Resolve its features independently in the child's
+own order. Reject duplicate account keys on a parent during selection,
+without reading =config.users=.
+
+** Integration and account checks
+
+If the parent selects any bridges, import the pinned
+=home-manager.nixosModules.home-manager= once. Set both =useGlobalPkgs=
+and =useUserPackages= under =home-manager= in that shared module. Each
+bridge contributes the assembled child modules to its own
+=home-manager.users.<user>.imports= and a NixOS assertion. Standalone
+publication does not participate in this process.
+
+The assertion reads the two records during native evaluation:
+
+#+begin_example
+  account = config.users.users.${bridge.user};
+  home = config.home-manager.users.${bridge.user}.home;
+  assertion =
+    home.username == account.name
+    && home.homeDirectory == account.home;
+#+end_example
+
+Include the bridge name and account key in the diagnostic. Conflicting
+ordinary definitions can fail during merging. The assertion also catches
+a stronger definition that would change the activation user or directory.
+
+** Routing inside the child
+
+Each home has its own options, configuration and interface requests.
+For each interface the child requires, choose one source:
+
+- If listed in =forward=, expose the parent's read-only outputs and
+  declare no local inputs.
+- Otherwise, assemble the usual local interface module.
+
+A forwarded name the child does not require has no child module. Keep
+the full =forward= list for checking =extendModule= results. Reject
+writes to forwarded names before filtering inactive destinations. Report
+the feature, interface and destination user without forcing the payload.
+
+Derive the output names from the interface declaration. Only the
+forwarding module needs =osConfig=. For each field, declare this option
+in the home:
+
+#+begin_example
+  lib.mkOption {
+    type = lib.types.raw;
+    readOnly = true;
+    default = osConfig.sncs.outputs.${name}.${field};
+  }
+#+end_example
+
+The parent already checked and merged the value. Reusing its option type
+could apply a transformation twice or redefine a nested read-only default.
+A raw option skips those type transformations. Nix still processes
+module properties: a top-level value with ~_type = "order";~ can reduce
+to its =content=. The bridge provides no special handling for such data.

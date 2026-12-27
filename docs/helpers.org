@@ -43,7 +43,8 @@ The following functions live in =sncsInternal.helpers=:
 #+end_example
 
 - [[file:../src/types/record.nix][recordType]] accepts attribute sets without =_module= and delegates
-  merging and suboption discovery to the submodule schema.
+  merging and suboption discovery to the submodule schema. Both
+  publishers use this helper for their request records.
 - [[file:../src/lib/composition/validation.nix][validateDeclaration]] merges a single definition through the supplied
   type, then applies the category check to the normalized value.
 - =validateHost= forces the typed host fields. =validateFeature= also
@@ -64,6 +65,7 @@ The following functions live in =sncsInternal.helpers=:
 
 #+begin_example
   buildCatalog = registrations: { host, feature, interface, nativeModule }
+  resolveHost = catalog: class: output: name: hostDeclaration
   resolveHostFeatures = catalog: host: orderedFeatureRecords
   assembleHostModules = catalog: host: orderedModules
   mkLocalInterfaceModule = interface: nativeModule
@@ -72,6 +74,8 @@ The following functions live in =sncsInternal.helpers=:
 
 - [[file:../src/lib/composition/catalog.nix][buildCatalog]] indexes the combined records. Duplicate names within an
   index fail with both source labels, regardless of target class.
+- [[file:../src/lib/composition/resolve-host.nix][resolveHost]] checks the host name and class for a publication request.
+  The output key identifies the request in error messages.
 - [[file:../src/lib/composition/resolve-host-features.nix][resolveHostFeatures]] returns the first occurrence of each requested
   feature in host order. A missing feature is an error.
 - [[file:../src/lib/composition/assemble-host-modules.nix][assembleHostModules]] checks requirements and permissions and selects
@@ -87,13 +91,16 @@ The following functions live in =sncsInternal.helpers=:
 
 * Publisher-local functions
 
-The [[file:../src/compose/nixos.nix][NixOS publisher]] keeps these functions local:
+Each publisher defines its own =publish= function:
 
 #+begin_example
-  resolveNixosHost = catalog: output: name: hostDeclaration
-  publish = catalog: output: request: nixosConfiguration
+  # NixOS
+  publish = catalog: output: { host }: nixosConfiguration
+  # Standalone Home Manager
+  publish = catalog: output: { host, system }: homeConfiguration
 #+end_example
 
-=resolveNixosHost= checks the requested name and class, using the output
-key for diagnostics. =publish= passes the assembled modules to
-=nixosSystem= and returns its result.
+Both resolve the host and assemble its modules before entering the
+native evaluator. The [[file:../src/compose/nixos.nix][NixOS publisher]] passes the modules to =nixosSystem=.
+The [[file:../src/compose/home-manager.nix][standalone publisher]] passes them to =homeManagerConfiguration= with
+SNCS's Nixpkgs package set for the requested system.

@@ -43,9 +43,8 @@ as ordinary modules and identify any missing local files in comments.
 - Use =lib.evalModules= for option types, merging, permissions and
   forwarding. Do not mock the module system.
 - Use separate provider and consumer flake-parts evaluations for input
-  ownership. Use real NixOS evaluations for publication. When adding
-  Home Manager support, exercise embedding and standalone publication
-  with the real Home Manager evaluator.
+  ownership. Exercise publication with the real NixOS and Home Manager
+  evaluators. Test embedding separately when adding bridges.
 - Exercise the [[file:../examples/][source examples]] with controlled fixtures for private
   files. Keep private data out of the repository. Report evaluation,
   builds and activation separately.
@@ -73,6 +72,8 @@ files to Git so Nix can see them. From the repository root:
   nix eval --impure --json --file tests/default.nix underscoreOutput
   nix eval --impure --json --file tests/default.nix nativeOrder
   nix eval --impure --json --file tests/default.nix nativePath
+  nix eval --impure --json --file tests/default.nix standaloneHome
+  nix eval --impure --json --file tests/default.nix mixedHomes
   bash tests/run.sh
 #+end_src
 
@@ -86,9 +87,10 @@ Running =nix flake check= alone does not run this suite.
 * Where to add a regression
 
 - [[file:../tests/authoring.nix][Authoring]]: constructor isolation, library merging, private helpers and
-  adapter imports. For =nixosLeaf=, supply the [[file:../src/options/internal.nix][internal options]] and
-  [[file:../src/types/name.nix][name type]] without importing other publishers. Compare the consumer's
-  flake option schema with and without explicit =flake.modules= support.
+  adapter imports. For =nixosLeaf= and =homeLeaf=, import the publisher
+  under test with the [[file:../src/options/internal.nix][internal options]], [[file:../src/types/name.nix][name type]], [[file:../src/types/record.nix][record helper]] and
+  flake-parts' =flakeModules= support. Leave the other publisher out.
+  Compare the consumer schema with and without =flake.modules= support.
 - [[file:../tests/names.nix][Names]]: check declaration names, references, registration names and
   interface keys separately. Pair a rejected =_private= with a valid
   =work_box=. The =underscoreOutput= case publishes a real host under
@@ -110,7 +112,10 @@ Running =nix flake check= alone does not run this suite.
 - [[file:../tests/interfaces.nix][Interface integration]]: check activation, key collisions and provider
   labels through NixOS. The [[file:../examples/interfaces/source-syncthing-private.nix][Syncthing interface]] tests registration of
   a submodule type with required fields and evaluation of a real entry.
-- [[file:../tests/publication.nix][Publication]]: read =class= alone for selection errors, then demand
+- Publication requests: for each publisher, reject an unknown =pkgs=
+  field. Repeat with ~_module.check = false;~ and expect a record type
+  error. A plain submodule passes the first test but fails the second.
+- [[file:../tests/publication.nix][NixOS]]: read =class= alone for selection errors, then demand
   specific native settings for successful hosts. The =laptop= fixture
   selects [[file:../examples/features/source-host-laptop.nix][host-laptop]] and [[file:../examples/features/source-basic-settings.nix][basic-settings]]. The [[file:../examples/hosts/source-laptop.nix][full laptop example]] also
   needs a bridge and private inputs. The =derivation= test evaluates a
@@ -130,41 +135,53 @@ Running =nix flake check= alone does not run this suite.
   source labels, deduplication and independent permissions. Test =config=
   wrappers against a competing definition so losing a priority changes
   the outcome.
+- [[file:../tests/home-publication.nix][Standalone homes]]: evaluate the same CLI tools home for two systems.
+  Check the account, packages, activation derivation and overlays.
+  Exercise provider imports, local interfaces and the selected native
+  variant. Check request diagnostics and permissions before callbacks.
+  Use different platforms for the manual and generated homes so the
+  test catches swapped outputs. Check distinct and conflicting keys
+  with and without Home Manager's flake-parts module.
 
 * Acceptance cases for planned work
 
-** Step 4: standalone Home Manager
-
-- Publish the CLI tools home from [[file:design.org][design.org]] with SNCS's Home Manager
-  input. Check the account settings, selected packages and target
-  platform. Evaluate the same home for two systems without activation.
-- Reject a missing =host= or =system=, a request containing =pkgs=, an
-  unknown host and a NixOS host. Keep =system= out of =mkHost=.
-- Check the empty output and a key shared with =nixosConfigurations=.
-  Merge a manually published home under a different key. Demand a
-  conflicting entry and expect a duplicate-definition error. Repeat
-  with Home Manager's official flake-parts module explicitly imported.
-  Without it, SNCS must not declare =flake.homeModules=.
-- Select an overlay feature and read its package through another
-  feature's =requires.pkgs=. Check local interface contributions and
-  import a native Home Manager variant with a throwing NixOS variant.
-- Reject =specialisation= at registration, including on unused features.
-  Test =submoduleSupport=, =uninstall= and =home-files= at Home Manager
-  selection. Keep a NixOS-only case for the remaining class restrictions.
-
 ** Step 5: bridges and forwarding
 
-- Check that two bridges share one integration module and the parent's
-  package set. Verify that a parent overlay reaches both homes and that
-  embedding alone adds no entry to =homeConfigurations=.
-- Check matching and conflicting home identity settings. Reject bridge
-  name collisions and two bridges targeting one user on one parent.
-- Forward an output with a nested read-only default and an =apply= that
-  appends a suffix. Check the default, exactly one suffix on both sides,
-  and rejection of child overrides.
-- Embed two homes with different routes for one interface. Reject local
-  contributions only in the receiving home. Remove its last requirement:
-  the parent still activates the interface, the child omits it, and the
-  forwarded name still rejects contributions.
-- Exercise [[file:syncthing.org][Syncthing]] separately on NixOS and in an embedded home.
-  Forwarding paths to the home must not enable the system service.
+Start with a home that needs no private files. Add one failing case at
+a time, then run the full suite after each change.
+
+1. Register the [[file:../examples/bridges/source-thattemperature.nix][bridge]] locally and through a provider. Check source
+   labels, local-only export, duplicate names and collisions with
+   features. Accept providers that omit =bridges=. Test malformed records
+   through =mkBridge= and directly through =sncs.providers=. Check missing
+   required fields, invalid names, an empty account key, unknown fields
+   and =_module=. A Home Manager host must not select a bridge.
+2. Embed a home with an empty =forward= list. Reject missing and
+   wrong-class child hosts. Repeating a bridge selects it once. Reject
+   two distinct bridges for the same account key on one parent.
+3. Compare parents with zero, one and two bridges. Expect one integration
+   import only on parents with bridges. Check both package flags, a
+   parent overlay visible in both homes, and each home's =home.path= in
+   the corresponding =users.users.<user>.packages=. Check that embedding
+   alone adds no standalone output.
+4. Check inherited and matching settings, including an account whose
+   =name= differs from its key. An ordinary conflict can fail at merge
+   time. Force a different username and directory separately and check
+   failed NixOS assertions for the bridge and account key. Then omit the
+   account declaration. Expect native account validation to fail:
+   =useUserPackages= can create the user entry through =packages=, so
+   neither a missing key nor an identity mismatch is guaranteed.
+5. Reverse a bridge and an ordinary feature requesting the same missing
+   interface. Expect the first requester in each diagnostic. Forward a
+   valid interface to one home and compute it locally in the other.
+   Remove the first home's last requirement: the bridge still activates
+   the parent interface, but the first home declares no options for it.
+6. Try writing to a forwarded name both before and after removing the
+   requirement. Check the feature, destination user and interface in the
+   error. Use a throwing payload to detect premature evaluation. An
+   inactive local destination should still discard a declared write.
+7. Forward a nested read-only default with an =apply= that appends a
+   suffix. Expect one suffix on both sides. Reject a child override and
+   leave an unused throwing output unevaluated.
+8. Exercise [[file:syncthing.org][Syncthing]] on NixOS and in an embedded home separately.
+   Forwarding paths to the home must not enable the system service.
