@@ -4,7 +4,7 @@ let
 
   inherit (config.sncsInternal) types;
 
-  interfaces = lib.mkOption {
+  names = lib.mkOption {
     type = lib.types.listOf types.name;
     default = [ ];
   };
@@ -29,8 +29,9 @@ in
 
       name = lib.mkOption { type = types.name; };
 
-      requires = interfaces;
-      extends = interfaces;
+      requires = names;
+      extends = names;
+      nativeImports = names;
       nativeWrites = nativeRoots;
       nativeRequires = nativeRoots;
       specialRequires = lib.mkOption {

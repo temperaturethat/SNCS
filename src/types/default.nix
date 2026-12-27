@@ -6,6 +6,7 @@
     ./host.nix
     ./interface.nix
     ./name.nix
+    ./native-module.nix
     ./record.nix
     ./registration.nix
   ];

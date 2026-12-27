@@ -45,6 +45,8 @@ in
           features = localRegistrations.features ++ lib.concatMap (provider: provider.features) providers;
           interfaces =
             localRegistrations.interfaces ++ lib.concatMap (provider: provider.interfaces) providers;
+          nativeModules =
+            localRegistrations.nativeModules ++ lib.concatMap (provider: provider.nativeModules) providers;
         };
       };
     };

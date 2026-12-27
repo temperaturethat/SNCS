@@ -9,6 +9,7 @@ let
     validateHost
     validateInterface
     validateFeature
+    validateNativeModule
     ;
 
   registrationFields = declarationType: {
@@ -50,6 +51,13 @@ let
       default = [ ];
       apply = map (validateRegistration validateInterface);
       description = "Interface declarations before duplicate detection.";
+    };
+
+    nativeModules = lib.mkOption {
+      type = lib.types.listOf (registrationType types.nativeModule);
+      default = [ ];
+      apply = map (validateRegistration validateNativeModule);
+      description = "Native modules before target-specific indexing.";
     };
 
     features = lib.mkOption {
