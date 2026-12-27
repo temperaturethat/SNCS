@@ -15,16 +15,20 @@
       common = [
         "_module"
         "sncs"
+        "specialisation"
       ];
 
       # Additional restrictions once the target class is known.
       nixos = [
         "home-manager"
-        "specialisation"
         "image"
       ];
 
-      homeManager = [ ];
+      homeManager = [
+        "submoduleSupport"
+        "uninstall"
+        "home-files"
+      ];
     };
   };
 

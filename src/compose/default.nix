@@ -7,6 +7,7 @@
     ./registrations.nix
     ./catalog.nix
     ./nixos.nix
+    ./home-manager.nix
   ];
 
 }
