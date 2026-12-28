@@ -7,6 +7,7 @@ let
     recordType
     validateRegistration
     validateHost
+    validateBridge
     validateInterface
     validateFeature
     validateNativeModule
@@ -44,6 +45,13 @@ let
       default = [ ];
       apply = map (validateRegistration validateHost);
       description = "Host definitions before duplicate detection.";
+    };
+
+    bridges = lib.mkOption {
+      type = lib.types.listOf (registrationType types.bridge);
+      default = [ ];
+      apply = map (validateRegistration validateBridge);
+      description = "Bridges from NixOS to registered Home Manager hosts.";
     };
 
     interfaces = lib.mkOption {

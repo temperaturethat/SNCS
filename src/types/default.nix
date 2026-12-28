@@ -2,6 +2,7 @@
 
   imports = [
     ./feature.nix
+    ./bridge.nix
     ./function.nix
     ./host.nix
     ./interface.nix

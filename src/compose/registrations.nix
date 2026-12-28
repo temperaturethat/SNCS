@@ -43,6 +43,7 @@ in
         sncs.registrations = {
           hosts = localRegistrations.hosts ++ lib.concatMap (provider: provider.hosts) providers;
           features = localRegistrations.features ++ lib.concatMap (provider: provider.features) providers;
+          bridges = localRegistrations.bridges ++ lib.concatMap (provider: provider.bridges) providers;
           interfaces =
             localRegistrations.interfaces ++ lib.concatMap (provider: provider.interfaces) providers;
           nativeModules =

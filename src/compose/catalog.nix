@@ -15,7 +15,7 @@ in
       readOnly = true;
       # The indexes contain already validated records keyed by arbitrary names.
       type = lib.types.lazyAttrsOf (lib.types.addCheck lib.types.raw builtins.isAttrs);
-      description = "Host, feature, interface and native module indexes shared by configuration publishers.";
+      description = "Host, feature (including bridge), interface and native module indexes shared by configuration publishers.";
     };
 
     config.sncs.catalog = buildCatalog config.sncs.registrations;
