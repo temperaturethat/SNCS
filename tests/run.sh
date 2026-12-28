@@ -45,6 +45,7 @@ check explicitModules
 check hostLeaf
 check featureLeaf
 check interfaceLeaf
+check bridgeLeaf
 check nativeModuleLeaf
 check privateHelpers
 check mergedLibrary
@@ -66,6 +67,7 @@ reject blockedSpecialisation 'SNCS: unused cannot request specialisation'
 reject blockedUnused 'SNCS: forbidden cannot request _module'
 reject restrictedHostClass 'not of type' declaration.class homeManager
 reject targetSpecificRoot 'SNCS: test cannot request exampleRoot'
+check hostDependencies
 check assembledFeatures
 check featureOrder
 
@@ -306,6 +308,79 @@ reject homeRejectArgs 'does not exist' sncs.homeConfigurations.demo.extraSpecial
 reject homeReservedHost 'not of type' sncs.homeConfigurations.demo.host underscore
 check homeLazy
 check standaloneHome
+
+# bridges.nix
+check bridgeRegistration
+reject bridgeMissingName 'has no value defined' declaration.name
+reject bridgeInvalidList 'not of type' declaration.forward
+reject bridgeRawUser 'not of type' declaration.user sncs.providers
+reject bridgeRawRecord 'does not exist' isBridge sncs.providers
+reject bridgeRawName 'not of type' declaration.host underscore
+
+reject bridgeMissingUser 'has no value defined' declaration.user
+reject bridgeMissingHost 'has no value defined' declaration.host
+reject bridgeUnknownField 'does not exist' declaration.requires
+reject bridgeModule 'not of type' 'SNCS attribute record' _module
+reject bridgeBadName 'not of type' declaration.name underscore
+reject bridgeBadHost 'not of type' declaration.host non-empty
+reject bridgeBadForward 'not of type' declaration.forward underscore
+reject bridgeEmptyUser 'not of type' declaration.user non-empty
+check bridgeRaw
+reject bridgeRawMissing 'has no value defined' sncs.providers declaration.user
+reject bridgeRawUnknown 'does not exist' sncs.providers declaration.option
+reject bridgeRawModule 'not of type' sncs.providers _module
+reject bridgeRawMismatch 'does not match declaration name other' raw.nix
+reject bridgeRawForward 'not of type' sncs.providers declaration.forward
+reject bridgeDuplicate 'duplicate bridge alice-home' raw.nix provider.nix
+reject bridgeCollision 'SNCS: duplicate feature' alice-home feature.nix provider.nix
+
+# embedded.nix
+check bridgeEmpty
+check bridgeAbsent
+reject bridgeUnknownChild 'SNCS: unknown host tools' alice-home provider.nix
+reject bridgeWrongHost 'SNCS: expected homeManager host tools' alice-home provider.nix
+reject bridgeDoubleUser 'SNCS: bridges alice-home' again provider.nix parent.nix 'same user alice on host box'
+reject bridgeNested 'SNCS:' 'cannot select bridge alice-home' tools
+reject bridgeMissingFeature 'SNCS: unknown feature unknown for host tools'
+reject bridgeChildBlocked 'SNCS: blocked cannot request uninstall'
+check bridgeChildLazy
+reject bridgeStandalone 'SNCS:' 'cannot select bridge alice-home' tools
+
+check bridgeIntegration
+check bridgePackages
+
+check bridgeIdentity
+check bridgeForcedUser
+check bridgeForcedHome
+reject bridgeIdentityConflict 'conflicting definition values' home-manager.users.alice.home.username
+check bridgeNoAccount
+
+check bridgeDerivation
+
+# forwarding.nix
+reject bridgeFirstMissing 'SNCS: ordered requires unknown interface zulu on nixos host box'
+reject bridgeFirst 'SNCS: link requires unknown interface message' 'nixos host box'
+reject featureFirst 'SNCS: ordinary requires unknown interface message' 'nixos host box'
+check bridgeInactive
+check bridgeRead
+check bridgeIndependent
+check forwardedMixed
+
+reject forwardedWrite 'SNCS: writer cannot extend forwarded interface message' 'user alice'
+reject forwardedUnreadWrite 'SNCS: writer cannot extend forwarded interface message' 'user alice'
+reject forwardedWrappedWrite 'SNCS: writer cannot extend forwarded interface message' 'user alice'
+check discardedLocal
+
+check importedBridge
+check forwardedStandalone
+check forwardedFinal
+reject forwardedOverride 'read-only' home-manager.users.alice.sncs.outputs.message.greeting
+check forwardedUnused
+reject forwardedNoFallback 'has no value defined' sncs.inputs.message.text
+
+# bridge-syncthing.nix
+check syncthingEmbedded
+check syncthingSystem
 
 # Enumerating names does not force the expected failures. Keep duplicates
 # in the sorted runner output so skipped and repeated cases both fail.

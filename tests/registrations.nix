@@ -54,6 +54,7 @@ in
             featureFields = fields lists.features;
             interfaceFields = fields lists.interfaces;
             nativeFields = fields lists.nativeModules;
+            bridgeFields = fields lists.bridges;
           in
           hostFields ? class
           && hostFields ? features
@@ -68,6 +69,10 @@ in
           && interfaceFields ? inputs
           && interfaceFields ? outputs
           && !(interfaceFields ? nativeWrites)
+          && bridgeFields ? host
+          && bridgeFields ? user
+          && bridgeFields ? forward
+          && !(bridgeFields ? nativeWrites)
           && nativeFields ? nixosModule
           && nativeFields ? homeManagerModule
           && !(nativeFields ? commonModule);
@@ -102,7 +107,8 @@ in
       records.hosts == [ ]
       && records.features == [ ]
       && records.interfaces == [ ]
-      && records.nativeModules == [ ];
+      && records.nativeModules == [ ]
+      && records.bridges == [ ];
     hostInFeatureList = checkFeatures [ host ];
     featureInHostList = checkHosts [ feature ];
     duplicateFeatures =

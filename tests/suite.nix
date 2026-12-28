@@ -35,6 +35,10 @@ in
     ./native-publication.nix
     ./interfaces.nix
     ./interface-modules.nix
+    ./bridges.nix
+    ./embedded.nix
+    ./forwarding.nix
+    ./bridge-syncthing.nix
   ];
   options.tests = lib.mkOption {
     # Expected failures must not force the other cases to fail.

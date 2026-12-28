@@ -171,7 +171,8 @@ in
       && consumer.config.sncs.registrations.hosts == [ ]
       && consumer.config.sncs.registrations.features == [ ]
       && consumer.config.sncs.registrations.interfaces == [ ]
-      && consumer.config.sncs.registrations.nativeModules == [ ];
+      && consumer.config.sncs.registrations.nativeModules == [ ]
+      && consumer.config.sncs.registrations.bridges == [ ];
 
     noImplicitModules = !(hasModules [ ]);
     explicitModules = hasModules [ flake-parts.flakeModules.modules ];
@@ -213,6 +214,20 @@ in
           outputs = { };
         };
 
+    bridgeLeaf =
+      let
+        members = contribution ../src/lib/constructors/bridge.nix;
+        fragment = members.mkBridge {
+          name = "link";
+          host = "tools";
+          user = "_service";
+        };
+        record = builtins.head fragment.sncs.localRegistrations.bridges;
+      in
+      builtins.attrNames members == [ "mkBridge" ]
+      && record.name == "link"
+      && record.declaration.user == "_service";
+
     nativeModuleLeaf =
       let
         members = contribution ../src/lib/constructors/native-module.nix;
@@ -235,8 +250,17 @@ in
       && builtins.isFunction helpers.resolveHost
       && !(extended.flake.lib ? resolveHost)
       && builtins.isFunction helpers.resolveHostFeatures
+      && builtins.isFunction helpers.resolveHostDependencies
+      && !(extended.flake.lib ? resolveHostDependencies)
       && builtins.isFunction helpers.mkTargetFeatureModule
+      && builtins.isFunction helpers.mkForwardedInterfaceModule
+      && !(extended.flake.lib ? mkForwardedInterfaceModule)
+      && !(extended.flake.lib ? homeManagerIntegration)
+      && builtins.isFunction helpers.mkBridgeModule
+      && !(extended.flake.lib ? mkBridgeModule)
       && builtins.isFunction helpers.mkLocalInterfaceModule
+      && builtins.isFunction helpers.validateBridge
+      && !(extended.flake.lib ? validateBridge)
       && builtins.isFunction helpers.validateNativeModule
       && !(extended.flake.lib ? validateNativeModule)
       && !(extended.flake.lib ? mkLocalInterfaceModule)
@@ -253,6 +277,7 @@ in
       && builtins.isFunction members.mkFeature
       && builtins.isFunction members.mkInterface
       && builtins.isFunction members.mkNativeModule
+      && builtins.isFunction members.mkBridge
       && members.types.str.check "data";
 
     lazyLibrary =
@@ -407,6 +432,63 @@ in
         };
       in
       builtins.length (assembleHostModules catalog host);
+
+    # Resolve registrations without generating modules, resolving a child
+    # host or forcing even the selected native variant.
+    hostDependencies =
+      let
+        consumer = evalConsumer "dependencies.nix" { } [
+          (lib.mkFeature {
+            name = "a";
+            requires = [ "last" ];
+            nativeImports = [ "driver" ];
+          })
+          (lib.mkBridge {
+            name = "link";
+            user = "alice";
+            host = "child";
+            forward = [
+              "first"
+              "last"
+            ];
+          })
+          (lib.mkFeature {
+            name = "b";
+            requires = [ "first" ];
+            nativeImports = [ "driver" ];
+          })
+          (lib.mkInterface { name = "last"; })
+          (lib.mkInterface { name = "first"; })
+          (lib.mkNativeModule {
+            name = "driver";
+            nixosModule = throw "resolution forced the selected module";
+          })
+        ];
+        resolved = extended.sncsInternal.helpers.resolveHostDependencies consumer.config.sncs.catalog (
+          machine
+          // {
+            features = [
+              "link"
+              "a"
+              "b"
+              "link"
+              "a"
+            ];
+          }
+        );
+        names = map (r: r.name);
+      in
+      names resolved.features == [
+        "a"
+        "b"
+      ]
+      && names resolved.bridges == [ "link" ]
+      && names resolved.nativeModules == [ "driver" ]
+      &&
+        names resolved.interfaces == [
+          "first"
+          "last"
+        ];
 
     assembledFeatures =
       let

@@ -40,7 +40,11 @@ let
       class = "nixos";
       modules = [
         fixture
-        (mkTargetFeatureModule feature.declaration "nixos" { activeLocalNames = [ ]; })
+        (mkTargetFeatureModule feature.declaration "nixos" {
+          activeLocalNames = [ ];
+          forwarded = [ ];
+          user = null;
+        })
       ];
     };
 

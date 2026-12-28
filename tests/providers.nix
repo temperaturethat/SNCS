@@ -98,6 +98,7 @@ in
       && catalog.feature.domain.file == "A"
       &&
         builtins.attrNames combined.config.flake.sncs == [
+          "bridges"
           "features"
           "hosts"
           "interfaces"
@@ -189,6 +190,7 @@ in
 
     providerExport =
       builtins.attrNames a.sncs == [
+        "bridges"
         "features"
         "hosts"
         "interfaces"
@@ -197,6 +199,7 @@ in
       && a.sncs.hosts == [ ]
       && a.sncs.interfaces == [ ]
       && a.sncs.nativeModules == [ ]
+      && a.sncs.bridges == [ ]
       &&
         builtins.sort builtins.lessThan (map (record: record.name) a.sncs.features) == [
           "domain"
