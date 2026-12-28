@@ -1,15 +1,15 @@
-#+TITLE: Syncthing in an embedded home (planned)
+#+TITLE: Syncthing in an embedded home
 
-This example needs [[file:design.org][bridges and forwarding]] (step 5). SNCS can already
-publish a standalone home, but it has no NixOS parent to supply secrets.
+The [[file:../examples/bridges/source-thattemperature.nix][bridge]] lets a Home Manager service read paths supplied by a NixOS
+feature. A standalone home would need its own provider.
 
 Paths below are relative to =examples/=. The agenix and Syncthing snippets
 are excerpts. Use the linked source files instead of registering the
 excerpts alongside them.
 
 The NixOS host decrypts the files. The embedded home runs Syncthing.
-The bridge forwards runtime paths and device settings, not plaintext
-or file permissions. The receiving home needs no agenix import.
+The bridge forwards runtime paths and device settings. The receiving
+home needs no agenix import.
 
 * Supply a runtime path on NixOS
 
@@ -70,12 +70,10 @@ Home Manager also accepts a bcrypt hash. Keep the plaintext out of the
 flake. The repository omits the peer IDs and encrypted files. Include
 them in your own flake's source. Git-backed flakes omit untracked files.
 
-Keep all agenix configuration in the agenix provider feature,
-including any decryption identities, file ownership and activation
-settings needed by the setup. The provider must make the decrypted
-files readable by the account running the consumer. These settings are
-downstream policy; SNCS only handles the interface and its declared
-types.
+Keep decryption identities, file ownership and activation settings in
+the agenix provider feature. On this laptop, set =owner= to
+=thattemperature= on all three secrets under =age.secrets= or arrange
+equivalent read access. Forwarding a path does not grant access to it.
 
 The secrets interface expects absolute filenames at evaluation time.
 The Home Manager agenix module can return a shell expression instead.
@@ -93,8 +91,8 @@ Keep the three contributors on the laptop. Leave their names commented
 out in the home: enabling them there would write to forwarded interfaces.
 
 The [[file:../examples/features/source-home-thattemperature.nix][home feature]] specifies =thattemperature= and =/home/thattemperature=.
-The NixOS account must match both values. If the account does not exist,
-register this feature in =my-features= and add
+The NixOS account must match both values. If no feature defines the
+account yet, register this feature in =my-features= and add
 =user-thattemperature= to your copy of the laptop's =features= list:
 
 #+begin_src nix
@@ -136,3 +134,18 @@ features on the laptop. NixOS installs the home's package environment
 through =users.users.thattemperature.packages=. The bridge adds no entry
 to =homeConfigurations=. The laptop still needs its own boot and
 filesystem settings.
+
+* Check the routing without private files
+
+From the SNCS repository root, run:
+
+#+begin_src sh
+  nix eval --impure --json --file tests/default.nix syncthingEmbedded
+  nix eval --impure --json --file tests/default.nix syncthingSystem
+#+end_src
+
+Both checks should print =true=. The [[file:../tests/bridge-syncthing.nix][fixture]] supplies a peer ID and a
+small module that assigns runtime paths under =/run/test/= independently
+of the encrypted files. It checks the service settings on each target
+and verifies that embedding the home leaves the system service disabled.
+It does not decrypt files, start Syncthing or test file access.

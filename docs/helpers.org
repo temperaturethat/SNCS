@@ -2,13 +2,13 @@
 
 The signatures below are pseudo-Nix. Each colon introduces another
 argument or the result. Braces group named fields; [[file:design.org][design.org]] gives
-defaults and usage. See [[file:architecture.org][architecture.org]] for evaluation order and
-planned changes. This reference covers implemented helpers only.
+defaults and usage. See [[file:architecture.org][architecture.org]] for evaluation order.
 
 * Constructors
 
 #+begin_example
   mkHost = { name, class, features }: flakePartsFragment
+  mkBridge = { name, host, user, forward }: flakePartsFragment
   mkFeature = { name, requires, extends, nativeImports, specialRequires,
                 nativeRequires, nativeWrites, commonModule, nixosModule,
                 homeManagerModule, extendModule }: flakePartsFragment
@@ -17,9 +17,9 @@ planned changes. This reference covers implemented helpers only.
 #+end_example
 
 Each [[file:../src/lib/constructors/][constructor]] in =inputs.sncs.lib= contributes a ={ name; declaration; }=
-record to =hosts=, =features=, =interfaces= or =nativeModules= under
-=sncs.localRegistrations=. The [[file:../src/types/registration.nix][registration schema]] supplies the local
-=file= label. The [[file:../src/lib/constructors/native-module.nix][native constructor]] requires at least one target field.
+record to a list under =sncs.localRegistrations=: =hosts=, =features=,
+=bridges=, =interfaces= or =nativeModules=. The [[file:../src/types/registration.nix][registration schema]] supplies
+the local =file= label. The [[file:../src/lib/constructors/native-module.nix][native constructor]] requires a target variant.
 Constructors do not publish hosts or invoke callbacks.
 
 * Private types and validation
@@ -35,6 +35,7 @@ The following functions live in =sncsInternal.helpers=:
   recordType = schema: optionType
   validateDeclaration = declarationType: check: rawDeclaration: checkedDeclaration
   validateHost = host: checkedHost
+  validateBridge = bridge: checkedBridge
   validateNativeModule = declaration: checkedDeclaration
   validateFeature = feature: checkedFeature
   validateInterface = interface: checkedInterface
@@ -47,9 +48,11 @@ The following functions live in =sncsInternal.helpers=:
   publishers use this helper for their request records.
 - [[file:../src/lib/composition/validation.nix][validateDeclaration]] merges a single definition through the supplied
   type, then applies the category check to the normalized value.
-- =validateHost= forces the typed host fields. =validateFeature= also
-  checks common permissions and rejects overlap between =requires=
-  and =extends=.
+- =validateHost= and =validateBridge= force their typed fields. The
+  [[file:../src/types/bridge.nix][bridge type]] checks names and a nonempty account key. Host lookup and
+  class checks wait for selection.
+- =validateFeature= checks common permissions and rejects overlap
+  between =requires= and =extends=.
 - =validateInterface= checks the name, the type of every field and the
   presence of an output function for each output. It leaves option type
   internals and function bodies unevaluated.
@@ -66,28 +69,42 @@ The following functions live in =sncsInternal.helpers=:
 #+begin_example
   buildCatalog = registrations: { host, feature, interface, nativeModule }
   resolveHost = catalog: class: output: name: hostDeclaration
-  resolveHostFeatures = catalog: host: orderedFeatureRecords
+  resolveHostFeatures = catalog: host: orderedSelections
+  resolveHostDependencies = catalog: host:
+    { features, bridges, nativeModules, interfaces }
   assembleHostModules = catalog: host: orderedModules
   mkLocalInterfaceModule = interface: nativeModule
-  mkTargetFeatureModule = feature: class: { activeLocalNames }: nativeModule
+  mkForwardedInterfaceModule = interface: nativeModule
+  mkTargetFeatureModule = feature: class: context: nativeModule
+  mkBridgeModule = bridge: childModules: nativeModule
 #+end_example
 
-- [[file:../src/lib/composition/catalog.nix][buildCatalog]] indexes the combined records. Duplicate names within an
-  index fail with both source labels, regardless of target class.
-- [[file:../src/lib/composition/resolve-host.nix][resolveHost]] checks the host name and class for a publication request.
-  The output key identifies the request in error messages.
-- [[file:../src/lib/composition/resolve-host-features.nix][resolveHostFeatures]] returns the first occurrence of each requested
-  feature in host order. A missing feature is an error.
-- [[file:../src/lib/composition/assemble-host-modules.nix][assembleHostModules]] checks requirements and permissions and selects
-  the native variants for the host. Its local =resolveRequests= helper
-  returns registration records in first-request order, separately for
-  =nativeImports= and =requires=. Assembly returns source-labeled native
-  imports, interface modules and feature modules in that order.
-- [[file:../src/lib/generation/interface.nix][mkLocalInterfaceModule]] takes an interface declaration and returns a
-  module declaring typed inputs and read-only outputs.
-- [[file:../src/lib/generation/feature.nix][mkTargetFeatureModule]] takes a feature declaration, the host class and
-  routing context. Its module checks and merges native fragments and
-  routes contributions to active inputs.
+- [[file:../src/lib/composition/catalog.nix][buildCatalog]] indexes the combined records. Bridges share the feature
+  index. Duplicate names within an index fail with both source labels.
+- [[file:../src/lib/composition/resolve-host.nix][resolveHost]] checks the name and class. The caller supplies an output
+  key or bridge label for diagnostics.
+- [[file:../src/lib/composition/resolve-host-features.nix][resolveHostFeatures]] returns feature and bridge records in order of
+  first occurrence. It rejects bridges on Home Manager hosts.
+- [[file:../src/lib/composition/resolve-host-dependencies.nix][resolveHostDependencies]] returns four lists of registration records for
+  one host. It checks duplicate account bindings and resolves native
+  imports and interfaces separately in first-request order. It checks
+  for a target key without reading the module value.
+- [[file:../src/lib/composition/assemble-host-modules.nix][assembleHostModules]] selects native variants, checks feature permissions
+  and generates source-labeled modules. It starts with an empty
+  =incomingBridge=. Its internal =assembleBridge= resolves a child host
+  and passes the bridge declaration to the recursive =assemble= call.
+  Child selection errors surface before NixOS evaluates the modules.
+
+- [[file:../src/lib/generation/interface.nix][mkLocalInterfaceModule]] declares typed inputs and read-only outputs.
+  =mkForwardedInterfaceModule= declares only read-only raw outputs and
+  reads their defaults from =osConfig=.
+- [[file:../src/lib/generation/feature.nix][mkTargetFeatureModule]] checks and merges native fragments. Its context
+  contains =activeLocalNames=, =forwarded= and =user=. Outside a bridge,
+  =forwarded= is empty and =user= is null. Contributions to forwarded
+  names fail even if the child never requests them.
+- [[file:../src/lib/generation/bridge.nix][mkBridgeModule]] binds a child module list to one user and asserts the
+  final account identity. The shared =homeManagerIntegration= module
+  enables both package flags once per parent with bridges.
 
 * Publisher-local functions
 

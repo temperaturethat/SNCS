@@ -40,11 +40,12 @@ as ordinary modules and identify any missing local files in comments.
 * Choose the smallest real evaluator
 
 - Test catalog lookup, duplicate detection and ordering with pure Nix.
-- Use =lib.evalModules= for option types, merging, permissions and
-  forwarding. Do not mock the module system.
+- Use =lib.evalModules= for option types, merging and permission checks.
+  Do not mock the module system.
 - Use separate provider and consumer flake-parts evaluations for input
   ownership. Exercise publication with the real NixOS and Home Manager
-  evaluators. Test embedding separately when adding bridges.
+  evaluators. Test embedding and forwarding through Home Manager's
+  NixOS module so that the child receives a real =osConfig=.
 - Exercise the [[file:../examples/][source examples]] with controlled fixtures for private
   files. Keep private data out of the repository. Report evaluation,
   builds and activation separately.
@@ -74,6 +75,11 @@ files to Git so Nix can see them. From the repository root:
   nix eval --impure --json --file tests/default.nix nativePath
   nix eval --impure --json --file tests/default.nix standaloneHome
   nix eval --impure --json --file tests/default.nix mixedHomes
+  nix eval --impure --json --file tests/default.nix hostDependencies
+  nix eval --impure --json --file tests/default.nix bridgePackages
+  nix eval --impure --json --file tests/default.nix importedBridge
+  nix eval --impure --json --file tests/default.nix forwardedMixed
+  nix eval --impure --json --file tests/default.nix syncthingEmbedded
   bash tests/run.sh
 #+end_src
 
@@ -91,6 +97,11 @@ Running =nix flake check= alone does not run this suite.
   under test with the [[file:../src/options/internal.nix][internal options]], [[file:../src/types/name.nix][name type]], [[file:../src/types/record.nix][record helper]] and
   flake-parts' =flakeModules= support. Leave the other publisher out.
   Compare the consumer schema with and without =flake.modules= support.
+- Dependency resolution: =hostDependencies= in [[file:../tests/authoring.nix][authoring.nix]] calls
+  [[file:../src/lib/composition/resolve-host-dependencies.nix][resolveHostDependencies]] directly. Check the names and order in
+  =features=, =bridges=, =nativeModules= and =interfaces=. The child host
+  is deliberately absent and the selected native variant throws if read.
+  Either failure would mean the resolver did work reserved for assembly.
 - [[file:../tests/names.nix][Names]]: check declaration names, references, registration names and
   interface keys separately. Pair a rejected =_private= with a valid
   =work_box=. The =underscoreOutput= case publishes a real host under
@@ -130,7 +141,7 @@ Running =nix flake check= alone does not run this suite.
 - [[file:../tests/native-publication.nix][Native publication]]: distinguish registration from selection with the
   pinned minimal profile. Its absolute string differs from the literal
   Nix path in =nativePath=. Check that the [[file:../tests/fixtures/native-module.nix][fixture]] stays a path across
-  export and that its settings reach the host. The [[file:../examples/native-modules/source-agenix.nix][agenix declaration]] test runs
+  export and that its settings reach the host. Test the [[file:../examples/native-modules/source-agenix.nix][agenix declaration]]
   with a fixture dependency. Check provider ownership, target arguments,
   source labels, deduplication and independent permissions. Test =config=
   wrappers against a competing definition so losing a priority changes
@@ -143,45 +154,41 @@ Running =nix flake check= alone does not run this suite.
   test catches swapped outputs. Check distinct and conflicting keys
   with and without Home Manager's flake-parts module.
 
-* Acceptance cases for planned work
+* Testing bridges
 
-** Step 5: bridges and forwarding
+- [[file:../tests/bridges.nix][Registration]]: exercise =mkBridge= and raw provider records separately.
+  Check missing fields, the empty =forward= default, the account key,
+  source labels and collisions with ordinary features. Never rely on
+  the constructor to reject a malformed provider record.
+- [[file:../tests/embedded.nix][Embedding]]: compare zero, one and two bridges. Check child selection,
+  both package flags, a parent overlay and each home's =home.path= in
+  =users.users.<user>.packages=. Check that embedding alone adds no
+  standalone output. Read the system derivation path to exercise NixOS
+  validation without building or activating the system.
+- Duplicate bindings: in =bridgeDoubleUser=, require both bridge names
+  and source labels plus the phrase =same user alice on host box=.
+  Checking only =alice= would also match the bridge name =alice-home=.
+- Account checks: use a login name different from the attribute key.
+  Test ordinary merge conflicts and force the wrong username or directory
+  separately. Inspect the failed assertions for the bridge and account
+  key. Without a declared account, =useUserPackages= can still create a
+  user entry through =packages=. Expect native account validation to fail,
+  not necessarily a missing key or an identity mismatch.
+- [[file:../tests/forwarding.nix][Forwarding]]: =importedBridge= publishes the same home standalone and
+  through a bridge from another flake. Expect =local= in the standalone
+  home and =parent= in the embedded home. If importing the bridge loses
+  its =forward= list, both readers see =local=.
+- Request order: =bridgeFirst= and =featureFirst= reverse the order of two
+  requesters. =bridgeFirstMissing= checks order within one bridge: with
+  ~forward = [ "zulu" "alpha" ];~ and both interfaces missing, the error
+  must name =zulu=.
+- Routing: try writing to a forwarded name with and without a child
+  requirement. Contrast both errors with an inactive local contribution
+  whose payload must stay unevaluated. Check that a nested read-only
+  default with an =apply= suffix has only one suffix in the child. Test
+  unused throwing outputs and attempted child overrides separately.
 
-Start with a home that needs no private files. Add one failing case at
-a time, then run the full suite after each change.
-
-1. Register the [[file:../examples/bridges/source-thattemperature.nix][bridge]] locally and through a provider. Check source
-   labels, local-only export, duplicate names and collisions with
-   features. Accept providers that omit =bridges=. Test malformed records
-   through =mkBridge= and directly through =sncs.providers=. Check missing
-   required fields, invalid names, an empty account key, unknown fields
-   and =_module=. A Home Manager host must not select a bridge.
-2. Embed a home with an empty =forward= list. Reject missing and
-   wrong-class child hosts. Repeating a bridge selects it once. Reject
-   two distinct bridges for the same account key on one parent.
-3. Compare parents with zero, one and two bridges. Expect one integration
-   import only on parents with bridges. Check both package flags, a
-   parent overlay visible in both homes, and each home's =home.path= in
-   the corresponding =users.users.<user>.packages=. Check that embedding
-   alone adds no standalone output.
-4. Check inherited and matching settings, including an account whose
-   =name= differs from its key. An ordinary conflict can fail at merge
-   time. Force a different username and directory separately and check
-   failed NixOS assertions for the bridge and account key. Then omit the
-   account declaration. Expect native account validation to fail:
-   =useUserPackages= can create the user entry through =packages=, so
-   neither a missing key nor an identity mismatch is guaranteed.
-5. Reverse a bridge and an ordinary feature requesting the same missing
-   interface. Expect the first requester in each diagnostic. Forward a
-   valid interface to one home and compute it locally in the other.
-   Remove the first home's last requirement: the bridge still activates
-   the parent interface, but the first home declares no options for it.
-6. Try writing to a forwarded name both before and after removing the
-   requirement. Check the feature, destination user and interface in the
-   error. Use a throwing payload to detect premature evaluation. An
-   inactive local destination should still discard a declared write.
-7. Forward a nested read-only default with an =apply= that appends a
-   suffix. Expect one suffix on both sides. Reject a child override and
-   leave an unused throwing output unevaluated.
-8. Exercise [[file:syncthing.org][Syncthing]] on NixOS and in an embedded home separately.
-   Forwarding paths to the home must not enable the system service.
+- [[file:../tests/bridge-syncthing.nix][Syncthing]]: compare the real example service on NixOS and in an embedded
+  home. The fixture supplies a peer and an agenix-compatible option tree
+  with test paths. It checks the resulting settings and service selection,
+  not decryption, file permissions or runtime connectivity.

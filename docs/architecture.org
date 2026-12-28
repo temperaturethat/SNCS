@@ -19,7 +19,7 @@ layers use flake-parts, but each has its own =config= and =inputs=.
       exports.nix     # Contribute the pinned Nixpkgs library
       constructors/   # Contribute public constructors to flake.lib
       composition/    # Validate, index, select and assemble
-      generation/     # Generate feature and interface modules
+      generation/     # Generate feature, interface and bridge modules
     compose/          # Contribute to flake.flakeModules.default
       default.nix     # Enable the mergeable flakeModules export
       registrations.nix
@@ -85,8 +85,10 @@ The read-only combined lists keep local entries first, then providers
 in the specified order. [[file:../src/compose/catalog.nix][catalog.nix]] derives one read-only catalog from
 these lists. A strict fold detects a repeated name while both source
 labels are available. Converting the list directly to a set would lose
-one of them. Reading any index checks =host=, =feature=, =interface=
-and =nativeModule=. The combined lists and catalog stay in the consumer.
+one of them. Reading any index checks all four: =host=, =feature=,
+=interface= and =nativeModule=. There are five registration lists because
+features and bridges share the =feature= index. The combined lists and
+catalog stay in the consumer.
 
 ** Native module metadata
 
@@ -98,9 +100,9 @@ would also find an omitted option. Reading =options.nixosModule.isDefined=
 can force a throwing definition.
 
 The catalog indexes each record once under =nativeModule.<name>=.
-Duplicate detection uses the name and source labels alone. Assembly
-looks up the record, checks that it has the requested target key and
-reads only that variant. Its option type checks the shape:
+Duplicate detection uses the name and source labels alone. Dependency
+resolution checks that the requested target key exists. Assembly reads
+only that variant. Its option type checks the shape:
 
 #+begin_src nix
   { lib, ... }:
@@ -124,32 +126,53 @@ set ~_module.check = false;~ and silently ignore unknown fields. The
 record check rejects =_module= before submodule evaluation. Requests
 can still combine fields from separate definitions.
 
-** Before native evaluation
+** Resolving dependencies
 
 When a caller reads one output, [[file:../src/lib/composition/resolve-host.nix][resolveHost]] checks the host name and
-class. [[file:../src/lib/composition/assemble-host-modules.nix][Assembly]] resolves the selected features in first-occurrence order.
-Both publishers pass three groups of source-labeled modules to their
-native evaluator:
+class. The publisher passes the host declaration and the consumer's
+catalog to [[file:../src/lib/composition/assemble-host-modules.nix][assembleHostModules]]. Each assembly starts by calling
+[[file:../src/lib/composition/resolve-host-dependencies.nix][resolveHostDependencies]] for one host.
 
-1. Native imports. Scan each selected feature's =nativeImports= in order.
-   On first use, distinguish an unknown name from a registered module
-   missing the host's target. Both errors identify the first requester,
-   module name, class and host.
-2. Local interfaces. Resolve =requires= in the same first-request order
-   and report the first requester of a missing interface. Neither
-   unselected features nor =extends= entries activate interfaces.
-3. Features. Check class-specific permissions and generate each module
-   with the active interface names as static routing context.
+The resolver calls [[file:../src/lib/composition/resolve-host-features.nix][resolveHostFeatures]] to look up =host.features= in
+first-occurrence order. It separates ordinary =features= from =bridges=.
+Its local =checkDuplicateBindings= rejects two bridges binding the same
+user key on this host. The check runs when the result set is demanded,
+before looking up child hosts or reading any NixOS account values.
 
-Native imports and local interfaces share a resolver. It checks each
-new name immediately and retains the record for assembly. Comparing
-names avoids comparing module functions or evaluating the unused target.
+The resolver computes two further lists of registration records on demand:
 
-Assembly forces the outer value of each module before returning the
-=lib.setDefaultModuleLocation= wrappers. Checking only the wrappers
-would delay lookup errors. Forcing entire modules could evaluate option
-values prematurely. The checks do not invoke module functions or feature
-callbacks.
+- =nativeModules= comes from the ordinary features' =nativeImports=.
+  A missing name and a missing target variant give different errors.
+- =interfaces= combines the features' =requires= and the bridges' =forward=
+  lists in host order. An =extends= entry never activates an interface.
+
+Both lists use the same local helper:
+
+#+begin_example
+  resolveRequests = getRequests: lookup: requesters: orderedRecords
+#+end_example
+
+=getRequests= extracts names from each requester in host order. The
+helper scans those names from left to right. On first use it calls
+=lookup= with the requester and name and forces the resulting record
+so a later request cannot mask the first error. It compares names
+without forcing module values. The resolver does not generate modules
+or descend into homes.
+
+** Assembling modules
+
+The assembler selects the native variants, generates the interface
+modules, then checks class-specific permissions and generates ordinary
+feature modules. It emits these groups in that order. A NixOS host with
+bridges also gets one integration module at the front and one account
+binding per bridge at the end. Each binding contains a separate child
+assembly. See [[*Bridges and forwarding][bridges and forwarding]].
+
+For entries with a source label, the assembler forces the outer module
+value before returning the =lib.setDefaultModuleLocation= wrappers.
+Checking only the wrappers would delay errors in child selection. Forcing
+entire modules could evaluate option values prematurely. The checks do
+not call module functions or feature callbacks.
 
 Capturing the active names here avoids a cycle: the evaluator needs the
 destination keys to build =config=. Looking them up via =_module.args=
@@ -157,7 +180,7 @@ could depend on that same =config=.
 
 ** Inside the native evaluator
 
-The [[file:../src/lib/generation/interface.nix][interface module]] declares typed options at =sncs.inputs.<name>= and
+The [[file:../src/lib/generation/interface.nix][local interface module]] declares typed options at =sncs.inputs.<name>= and
 =sncs.outputs.<name>=. Each read-only output has one lazy default that
 applies its function to that interface's merged inputs.
 
@@ -169,10 +192,10 @@ lazy.
 
 The module walks supported wrappers in all three returned fragments.
 It checks native roots separately for the common and target callbacks.
-For =extendModule= it checks destinations against =extends= before
-filtering to active names. Only surviving definitions go under
-=sncs.inputs=. The native evaluator merges the fragments and checks the
-option values.
+For =extendModule= it checks destinations against =extends= and rejects
+forwarded destinations before filtering to active local names. Only
+surviving definitions go under =sncs.inputs=. The native evaluator
+merges the fragments and checks the option values.
 
 ** Choosing the evaluator
 
@@ -195,32 +218,43 @@ Home Manager's flake-parts module. SNCS leaves =flake.homeModules=
 to consumers that opt in. Separate homes merge by output key; accessing
 one key with two surviving definitions fails.
 
-* Step 5: bridges and forwarding (planned)
+* Bridges and forwarding
 
 ** Selection
 
-Add =bridges= as a registration list with an empty default. Keep the
-provider schema strict. Older consumers reject the new field even when
-empty. See [[file:design.org][provider compatibility]] for input alignment.
+The [[file:../src/lib/composition/catalog.nix][catalog]] indexes =bridges= alongside =features=. Only bridge records
+in this internal index carry ~isBridge = true;~. The registration schema
+rejects provider-supplied tags. [[file:../src/lib/composition/resolve-host-features.nix][resolveHostFeatures]] rejects a bridge
+on a Home Manager host, including a nested bridge.
 
-Index features and bridges together, retaining the category and source
-label. Resolve the parent's feature list in first-occurrence order.
-A bridge requests its =forward= names at its position in that list, just
-as a feature requests =requires=. Deduplicate by interface name and report
-the first requester on lookup failure. This order does not schedule
-callbacks or give one user's configuration priority over another's.
+The assembler's internal function takes three arguments:
 
-Resolve each selected bridge's =host= in the consumer's catalog. Require
-class =homeManager=. Resolve its features independently in the child's
-own order. Reject duplicate account keys on a parent during selection,
-without reading =config.users=.
+#+begin_example
+  assemble = catalog: host: incomingBridge: orderedModules
+#+end_example
+
+It distinguishes two directions:
+
+- =bridges= contains the records selected by this host. For each one,
+  =assembleBridge= looks up its =host= in the same catalog, checks for
+  class =homeManager= and calls =assemble= for the child.
+- =incomingBridge= is the declaration that embeds the current home. It
+  supplies =user= and =forward= to the child. Both publishers start with
+  an empty =incomingBridge=, including when publishing that same home
+  standalone.
+
+For example, if the parent selects =alice-home=, the parent has that
+record in =bridges=. The home receives its declaration as =incomingBridge=
+and has no bridges of its own. The two hosts resolve their feature lists
+independently. Request order does not schedule callbacks or give one
+user's configuration priority over another's.
 
 ** Integration and account checks
 
-If the parent selects any bridges, import the pinned
-=home-manager.nixosModules.home-manager= once. Set both =useGlobalPkgs=
-and =useUserPackages= under =home-manager= in that shared module. Each
-bridge contributes the assembled child modules to its own
+If the parent selects any bridges, the [[file:../src/lib/generation/bridge.nix][shared integration module]] imports
+=home-manager.nixosModules.home-manager= once. It enables =useGlobalPkgs=
+and =useUserPackages= under =home-manager=. Each bridge contributes
+the assembled child modules to its own
 =home-manager.users.<user>.imports= and a NixOS assertion. Standalone
 publication does not participate in this process.
 
@@ -234,33 +268,33 @@ The assertion reads the two records during native evaluation:
     && home.homeDirectory == account.home;
 #+end_example
 
-Include the bridge name and account key in the diagnostic. Conflicting
+The diagnostic names the bridge and account key. Conflicting
 ordinary definitions can fail during merging. The assertion also catches
 a stronger definition that would change the activation user or directory.
 
 ** Routing inside the child
 
-Each home has its own options, configuration and interface requests.
-For each interface the child requires, choose one source:
+The child resolves its own =requires= lists. For each required name,
+=assembleInterface= picks exactly one module:
 
-- If listed in =forward=, expose the parent's read-only outputs and
-  declare no local inputs.
-- Otherwise, assemble the usual local interface module.
+- A forwarded interface exposes the parent's outputs without local inputs.
+- A local interface declares its own inputs and computes its own outputs.
 
-A forwarded name the child does not require has no child module. Keep
-the full =forward= list for checking =extendModule= results. Reject
-writes to forwarded names before filtering inactive destinations. Report
+The assembler removes forwarded names from =activeLocalNames=. A name
+that is forwarded but never required activates the parent interface only.
+The contribution check still needs the full =forward= list: it rejects a
+write to that name before dropping inactive destinations. The error names
 the feature, interface and destination user without forcing the payload.
 
-Derive the output names from the interface declaration. Only the
-forwarding module needs =osConfig=. For each field, declare this option
-in the home:
+The [[file:../src/lib/generation/interface.nix][forwarding module]] derives field names from the interface declaration.
+Home Manager supplies =osConfig= to this module. Each field uses the
+following option in the home:
 
 #+begin_example
   lib.mkOption {
     type = lib.types.raw;
     readOnly = true;
-    default = osConfig.sncs.outputs.${name}.${field};
+    default = osConfig.sncs.outputs.${interface.name}.${field};
   }
 #+end_example
 
