@@ -11,7 +11,11 @@ let
           inherit (record) name file;
         in
         if builtins.hasAttr name entries then
-          throw "SNCS: duplicate ${category} ${name} in ${entries.${name}.file} and ${file}"
+          let
+            first = entries.${name};
+            kind = if first.isBridge or false then "bridge" else category;
+          in
+          throw "SNCS: duplicate ${kind} ${name} in ${first.file} and ${file}"
         else
           entries // { ${name} = record; };
     in
@@ -26,7 +30,11 @@ in
     let
       catalog = {
         host = indexByName "host" registrations.hosts;
-        feature = indexByName "feature" registrations.features;
+        # Hosts select bridges by feature name. Tag only the internal records,
+        # leaving the provider schema and ordinary feature records unchanged.
+        feature = indexByName "feature" (
+          registrations.features ++ map (record: record // { isBridge = true; }) registrations.bridges
+        );
         interface = indexByName "interface" registrations.interfaces;
         nativeModule = indexByName "native module" registrations.nativeModules;
       };

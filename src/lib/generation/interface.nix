@@ -2,6 +2,28 @@
 
 {
 
+  # Forward the parent's evaluated fields, not their input schemas or mergers.
+  sncsInternal.helpers.mkForwardedInterfaceModule =
+    interface:
+
+    { lib, osConfig, ... }:
+
+    let
+
+      output =
+        field: _:
+        lib.mkOption {
+          type = lib.types.raw;
+          readOnly = true;
+          default = osConfig.sncs.outputs.${interface.name}.${field};
+        };
+
+    in
+
+    {
+      options.sncs.outputs.${interface.name} = lib.mapAttrs output interface.outputs;
+    };
+
   sncsInternal.helpers.mkLocalInterfaceModule =
     interface:
 

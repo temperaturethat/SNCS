@@ -6,7 +6,14 @@
     catalog: host:
     let
       lookupFeature =
-        name: catalog.feature.${name} or (throw "SNCS: unknown feature ${name} for host ${host.name}");
+        name:
+        let
+          record = catalog.feature.${name} or (throw "SNCS: unknown feature ${name} for host ${host.name}");
+        in
+        if (record.isBridge or false) && host.class != "nixos" then
+          throw "SNCS: ${host.class} host ${host.name} cannot select bridge ${name} (${record.file})"
+        else
+          record;
     in
     map lookupFeature (lib.unique host.features);
 

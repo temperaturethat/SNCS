@@ -17,6 +17,8 @@
 
     validateHost = host: builtins.deepSeq host host;
 
+    validateBridge = bridge: builtins.deepSeq bridge bridge;
+
     validateNativeModule =
       declaration:
       if declaration ? nixosModule || declaration ? homeManagerModule then

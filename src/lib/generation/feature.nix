@@ -54,12 +54,16 @@
       route =
         body:
         let
-          undeclared = lib.subtractLists feature.extends (builtins.attrNames body);
+          destinations = builtins.attrNames body;
+          undeclared = lib.subtractLists feature.extends destinations;
+          forwarded = lib.intersectLists context.forwarded destinations;
           # Selection comes from the host. Never evaluate discarded payloads.
           active = builtins.intersectAttrs (lib.genAttrs context.activeLocalNames lib.id) body;
         in
         if undeclared != [ ] then
           throw "SNCS: ${feature.name} cannot extend ${builtins.head undeclared}"
+        else if forwarded != [ ] then
+          throw "SNCS: ${feature.name} cannot extend forwarded interface ${builtins.head forwarded} for user ${context.user}"
         else if active == { } then
           { }
         else
