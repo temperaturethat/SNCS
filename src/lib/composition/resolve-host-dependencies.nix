@@ -7,7 +7,7 @@ let
   # Resolve the first request in host order, before a later request can mask
   # its diagnostic. Compare only names, never module values or callbacks.
   resolveRequests =
-    requests: lookup: requesters:
+    getRequests: lookup: requesters:
     let
       addRequester =
         records: requester:
@@ -22,7 +22,7 @@ let
               in
               builtins.seq record (selected ++ [ record ]);
         in
-        lib.foldl' add records (requests requester);
+        lib.foldl' add records (getRequests requester);
     in
     lib.foldl' addRequester [ ] requesters;
 
@@ -50,7 +50,7 @@ let
     catalog.interface.${name}
       or (throw "SNCS: ${requester.name} requires unknown interface ${name} on ${host.class} host ${host.name}");
 
-  checkDuplicateUsers =
+  checkDuplicateBindings =
     host: bridges:
     let
       add =
@@ -76,15 +76,15 @@ in
       selected = resolveHostFeatures catalog host;
       features = builtins.filter (record: !(isBridge record)) selected;
       bridges = builtins.filter isBridge selected;
-      native = resolveRequests nativeRequests (resolveNative catalog host) features;
+      nativeModules = resolveRequests nativeRequests (resolveNative catalog host) features;
       # A bridge is a requester on the parent, even if no child reads the output.
       interfaces = resolveRequests interfaceRequests (resolveInterface catalog host) selected;
     in
-    builtins.seq (checkDuplicateUsers host bridges) {
+    builtins.seq (checkDuplicateBindings host bridges) {
       inherit
         features
         bridges
-        native
+        nativeModules
         interfaces
         ;
     };

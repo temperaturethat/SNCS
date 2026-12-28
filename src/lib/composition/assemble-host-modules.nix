@@ -59,23 +59,23 @@ let
   withLocation = entry: lib.setDefaultModuleLocation entry.file entry.module;
 
   assemble =
-    catalog: host: bridge:
+    catalog: host: incomingBridge:
     let
       inherit (resolveHostDependencies catalog host)
         features
         bridges
-        native
+        nativeModules
         interfaces
         ;
 
-      forwarded = bridge.forward or [ ];
+      forwarded = incomingBridge.forward or [ ];
       context = {
         inherit forwarded;
-        user = bridge.user or null;
+        user = incomingBridge.user or null;
         activeLocalNames = lib.subtractLists forwarded (map (record: record.name) interfaces);
       };
       entries =
-        map (assembleNative host.class) native
+        map (assembleNative host.class) nativeModules
         ++ map (assembleInterface forwarded) interfaces
         ++ map (assembleFeature host.class context) features
         ++ map (assembleBridge catalog) bridges;
