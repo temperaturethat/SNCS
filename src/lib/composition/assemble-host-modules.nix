@@ -3,51 +3,16 @@
 let
 
   inherit (config.sncsInternal.helpers)
+    homeManagerIntegration
+    mkBridgeModule
+    resolveHost
     mkTargetFeatureModule
     mkLocalInterfaceModule
-    resolveHostFeatures
+    mkForwardedInterfaceModule
+    resolveHostDependencies
     validateFeaturePermissions
     ;
   inherit (config.sncsInternal.var) blockedNativeRoots;
-
-  # Resolve the first request in host order, before a later request can mask
-  # its diagnostic. Compare only names, never module values or callbacks.
-  resolveRequests =
-    field: lookup: features:
-    let
-      addFeature =
-        records: feature:
-        let
-          add =
-            selected: name:
-            if builtins.any (record: record.name == name) selected then
-              selected
-            else
-              let
-                record = lookup feature name;
-              in
-              builtins.seq record (selected ++ [ record ]);
-        in
-        lib.foldl' add records feature.declaration.${field};
-    in
-    lib.foldl' addFeature [ ] features;
-
-  resolveNative =
-    catalog: host: feature: name:
-    let
-      record =
-        catalog.nativeModule.${name}
-          or (throw "SNCS: ${feature.name} requests unknown native module ${name} on ${host.class} host ${host.name}");
-    in
-    if builtins.hasAttr (host.class + "Module") record.declaration then
-      record
-    else
-      throw "SNCS: ${feature.name} requests native module ${name} on host ${host.name}, but the module does not support ${host.class} (registered in ${record.file})";
-
-  resolveInterface =
-    catalog: host: feature: name:
-    catalog.interface.${name}
-      or (throw "SNCS: ${feature.name} requires unknown interface ${name} on ${host.class} host ${host.name}");
 
   assembleNative = class: record: {
     inherit (record) file;
@@ -57,9 +22,13 @@ let
         record.declaration.${class + "Module"};
   };
 
-  assembleInterface = record: {
+  assembleInterface = forwarded: record: {
     inherit (record) file;
-    module = mkLocalInterfaceModule record.declaration;
+    module =
+      if builtins.elem record.name forwarded then
+        mkForwardedInterfaceModule record.declaration
+      else
+        mkLocalInterfaceModule record.declaration;
   };
 
   assembleFeature =
@@ -72,26 +41,55 @@ let
       module = builtins.seq declaration (mkTargetFeatureModule declaration class context);
     };
 
+  assembleBridge =
+    catalog: record:
+    let
+      bridge = record.declaration;
+      origin = "bridge ${record.name} (${record.file})";
+      child = resolveHost catalog "homeManager" origin bridge.host;
+      modules = builtins.addErrorContext "while assembling ${origin} for user ${bridge.user}:" (
+        assemble catalog child bridge
+      );
+    in
+    {
+      inherit (record) file;
+      module = builtins.seq modules (mkBridgeModule bridge modules);
+    };
+
   withLocation = entry: lib.setDefaultModuleLocation entry.file entry.module;
+
+  assemble =
+    catalog: host: bridge:
+    let
+      inherit (resolveHostDependencies catalog host)
+        features
+        bridges
+        native
+        interfaces
+        ;
+
+      forwarded = bridge.forward or [ ];
+      context = {
+        inherit forwarded;
+        user = bridge.user or null;
+        activeLocalNames = lib.subtractLists forwarded (map (record: record.name) interfaces);
+      };
+      entries =
+        map (assembleNative host.class) native
+        ++ map (assembleInterface forwarded) interfaces
+        ++ map (assembleFeature host.class context) features
+        ++ map (assembleBridge catalog) bridges;
+      integration = lib.optional (bridges != [ ]) homeManagerIntegration;
+      modules = integration ++ map withLocation entries;
+    in
+    # Force each module (including child assembly) before wrapping its location.
+    # Leave callback bodies and option values for the native evaluator.
+    lib.foldl' (result: entry: builtins.seq entry.module result) modules entries;
 
 in
 
 {
 
-  sncsInternal.helpers.assembleHostModules =
-    catalog: host:
-    let
-      features = resolveHostFeatures catalog host;
-      native = resolveRequests "nativeImports" (resolveNative catalog host) features;
-      interfaces = resolveRequests "requires" (resolveInterface catalog host) features;
-      context.activeLocalNames = map (record: record.name) interfaces;
-      entries =
-        map (assembleNative host.class) native
-        ++ map assembleInterface interfaces
-        ++ map (assembleFeature host.class context) features;
-    in
-    # Force each module before the location wrapper hides it in lazy imports.
-    # Leave its option values and function body for the target evaluator.
-    lib.foldl' (modules: entry: builtins.seq entry.module modules) (map withLocation entries) entries;
+  sncsInternal.helpers.assembleHostModules = catalog: host: assemble catalog host { };
 
 }
