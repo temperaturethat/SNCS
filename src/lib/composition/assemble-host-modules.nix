@@ -79,7 +79,7 @@ let
         ++ map (assembleInterface forwarded) interfaces
         ++ map (assembleFeature host.class context) features
         ++ map (assembleBridge catalog) bridges;
-      integration = lib.optional (bridges != [ ]) homeManagerIntegration;
+      integration = lib.optional (bridges != [ ]) (homeManagerIntegration bridges);
       modules = integration ++ map withLocation entries;
     in
     # Force each module (including child assembly) before wrapping its location.

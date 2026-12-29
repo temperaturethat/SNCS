@@ -12,7 +12,8 @@
       name = "sncsRecord";
       description = "SNCS attribute record";
 
-      check = value: builtins.isAttrs value && !(value ? _module);
+      # The submodule merge below must not unwrap another definition property.
+      check = value: builtins.isAttrs value && !(value ? _module) && !(value ? _type);
 
       merge =
         location: definitions: (lib.modules.mergeDefinitions location fields definitions).mergedValue;

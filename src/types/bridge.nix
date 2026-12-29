@@ -16,7 +16,7 @@ in
       host = lib.mkOption { type = types.name; };
 
       # A NixOS account key can start with an underscore.
-      user = lib.mkOption { type = lib.types.nonEmptyStr; };
+      user = lib.mkOption { type = types.lookupKey; };
 
       forward = lib.mkOption {
         type = lib.types.listOf types.name;

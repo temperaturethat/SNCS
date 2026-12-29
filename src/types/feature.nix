@@ -11,9 +11,18 @@ let
 
   # These keys belong to the native evaluator, not the SNCS catalog.
   nativeRoots = lib.mkOption {
-    type = lib.types.listOf lib.types.nonEmptyStr;
+    type = lib.types.listOf types.lookupKey;
     default = [ ];
   };
+
+  specialKey =
+    (lib.types.addCheck (lib.types.enum [
+      "pkgs"
+      "lib"
+    ]) types.lookupKey.check)
+    // {
+      description = "context-free special argument name (pkgs or lib)";
+    };
 
   callback = lib.mkOption {
     type = types.function;
@@ -35,12 +44,7 @@ in
       nativeWrites = nativeRoots;
       nativeRequires = nativeRoots;
       specialRequires = lib.mkOption {
-        type = lib.types.listOf (
-          lib.types.enum [
-            "pkgs"
-            "lib"
-          ]
-        );
+        type = lib.types.listOf specialKey;
         default = [ ];
       };
 

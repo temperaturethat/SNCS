@@ -6,14 +6,18 @@
 
     validateDeclaration =
       type: check: declaration:
-      check (
-        (lib.modules.mergeDefinitions [ "declaration" ] type [
-          {
-            file = "SNCS constructor";
-            value = declaration;
-          }
-        ]).mergedValue
-      );
+      # Check the original constructor argument before Nix removes wrappers.
+      if !(type.check declaration) then
+        throw "SNCS constructor: declaration is not of type ${type.description}; use a plain attribute set without _module or _type"
+      else
+        check (
+          (lib.modules.mergeDefinitions [ "declaration" ] type [
+            {
+              file = "SNCS constructor";
+              value = declaration;
+            }
+          ]).mergedValue
+        );
 
     validateHost = host: builtins.deepSeq host host;
 

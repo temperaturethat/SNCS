@@ -1,12 +1,21 @@
 { lib, ... }:
 
+let
+
+  # Attribute lookup rejects strings that carry a Nix store dependency.
+  lookupKey = (lib.types.addCheck lib.types.nonEmptyStr (key: !(builtins.hasContext key))) // {
+    description = "non-empty, context-free lookup key";
+  };
+
+  # Reserve leading underscores only for SNCS identifiers.
+  name = (lib.types.addCheck lookupKey (name: !(lib.hasPrefix "_" name))) // {
+    description = "non-empty, context-free SNCS name not starting with an underscore";
+  };
+
+in
+
 {
 
-  # Reserve module syntax such as _type and future internal names.
-  sncsInternal.types.name =
-    (lib.types.addCheck lib.types.nonEmptyStr (name: !(lib.hasPrefix "_" name)))
-    // {
-      description = "non-empty SNCS name not starting with an underscore";
-    };
+  sncsInternal.types = { inherit lookupKey name; };
 
 }

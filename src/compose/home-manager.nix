@@ -15,13 +15,20 @@ let
     let
       host = resolveHost catalog "homeManager" output request.host;
       modules = assembleHostModules catalog host;
+      home = builtins.seq modules (homeManagerConfiguration {
+        inherit modules;
+        pkgs =
+          inputs.nixpkgs.legacyPackages.${request.system}
+            or (throw "SNCS: unsupported system ${request.system} for ${output}");
+      });
+      # Home Manager may reimport Nixpkgs. Check the final package set outside
+      # the home's assertions list, which a feature can replace with mkForce.
+      actual = home.pkgs.stdenv.hostPlatform.system;
     in
-    builtins.seq modules (homeManagerConfiguration {
-      inherit modules;
-      pkgs =
-        inputs.nixpkgs.legacyPackages.${request.system}
-          or (throw "SNCS: unsupported system ${request.system} for ${output}");
-    });
+    if actual == request.system then
+      home
+    else
+      throw "SNCS: platform mismatch in home ${output}: expected ${request.system}, got ${actual}";
 
 in
 
@@ -41,7 +48,7 @@ in
             description = "Registered Home Manager host to publish.";
           };
           options.system = lib.mkOption {
-            type = lib.types.nonEmptyStr;
+            type = types.lookupKey;
             description = "Target platform for the standalone home.";
           };
         });
