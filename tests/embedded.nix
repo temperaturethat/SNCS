@@ -20,7 +20,10 @@ let
     nativeWrites = [ "users" ];
     nixosModule = _: {
       users.users = {
-        alice.isNormalUser = true;
+        alice = {
+          isNormalUser = true;
+          uid = 1444;
+        };
         bob = {
           isNormalUser = true;
           name = "robert";
@@ -83,11 +86,37 @@ let
           homeManagerModule = args: { home.packages = [ args.pkgs.sharedTool ]; };
         })
       ];
-  identity =
-    extra:
+  # These NixOS submodules reuse the parent assertion option declaration.
+  monitored = lib.mkFeature {
+    name = "monitored";
+    nativeWrites = [
+      "networking"
+      "services"
+    ];
+    nixosModule = _: {
+      networking.interfaces.eth0.useDHCP = true;
+      services.prometheus.exporters.nginx.enable = true;
+    };
+  };
+  withoutAssertions = lib.mkFeature {
+    name = "reset-assertions";
+    nativeWrites = [ "assertions" ];
+    nixosModule = _: lib.mkForce { assertions = [ ]; };
+  };
+  identity = identityWith [ ];
+  identityWith =
+    selected: extra:
     system
-      [ "accounts" bridge.name ]
+      (
+        [
+          "accounts"
+          bridge.name
+        ]
+        ++ selected
+      )
       [
+        monitored
+        withoutAssertions
         (lib.mkHost (child // { features = child.features ++ [ "identity" ]; }))
         (lib.mkFeature {
           name = "identity";
@@ -118,6 +147,71 @@ in
       && failures two == [ ]
       && two.config.systemd.services.home-manager-robert.serviceConfig.User == "robert"
       && two.config.home-manager.users.bob.home.homeDirectory == "/srv/robert";
+    bridgeAssertionScope =
+      let
+        result = identityWith [ "monitored" ] { uid = lib.mkForce 1777; };
+        inherit (result) config;
+        noFailures = lib.all (a: a.assertion);
+      in
+      builtins.length (failures result) == 1
+      && lib.hasInfix "SNCS: bridge alice-home" (builtins.head (failures result))
+      && noFailures config.services.prometheus.exporters.nginx.assertions
+      && noFailures config.networking.interfaces.eth0.assertions;
+    bridgeResetAssertions =
+      (identityWith [ "reset-assertions" ] { uid = lib.mkForce 1777; }).config.assertions == [ ];
+    bridgeDuplicateLogin =
+      (system
+        [ "accounts" bridge.name "alias-home" "alias" ]
+        [
+          (lib.mkHost child)
+          (lib.mkBridge (
+            bridge
+            // {
+              name = "alias-home";
+              user = "alias";
+            }
+          ))
+          (lib.mkFeature {
+            name = "alias";
+            nativeWrites = [ "users" ];
+            nixosModule = _: {
+              users.users.alias = {
+                isNormalUser = true;
+                name = "alice";
+                uid = 1445;
+              };
+            };
+          })
+        ]
+      ).config.system.build.toplevel.drvPath;
+    bridgeUid =
+      failures (identity {
+        uid = 1444;
+      }) == [ ]
+      && two.config.home-manager.users.alice.home.uid == 1444
+      && two.config.home-manager.users.bob.home.uid == null;
+    bridgeForcedUid = mismatch { uid = lib.mkForce 1777; };
+    bridgeClearedUid = mismatch { uid = lib.mkForce null; };
+    bridgeAssignedUid =
+      let
+        result =
+          system
+            [ "accounts" "bob-home" ]
+            [
+              (lib.mkHost (child // { features = child.features ++ [ "assign" ]; }))
+              (lib.mkBridge {
+                name = "bob-home";
+                user = "bob";
+                host = child.name;
+              })
+              (lib.mkFeature {
+                name = "assign";
+                nativeWrites = [ "home" ];
+                homeManagerModule = _: { home.uid = 1777; };
+              })
+            ];
+      in
+      builtins.any (lib.hasInfix "SNCS: bridge bob-home") (failures result);
     bridgeForcedUser = mismatch { username = lib.mkForce "robert"; };
     bridgeForcedHome = mismatch { homeDirectory = lib.mkForce "/elsewhere"; };
     bridgeIdentityConflict =

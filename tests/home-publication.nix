@@ -40,6 +40,13 @@ let
       (lib.mkHost (home // { features = home.features ++ [ feature.name ]; }))
       (lib.mkFeature feature)
     ]).demo;
+  platform =
+    system:
+    (withFeature {
+      name = "platform";
+      nativeWrites = [ "nixpkgs" ];
+      homeManagerModule = _: { nixpkgs.system = system; };
+    }).activationPackage.system;
   blocked =
     root:
     (withFeature {
@@ -254,6 +261,21 @@ in
       .demo.config.home.username;
     homeMissingHost = (one { inherit (request) system; }).config.home.username;
     homeMissingSystem = (one { inherit (request) host; }).config.home.username;
+    homeMatchingPlatform = platform request.system == request.system;
+    homeChangedPlatform = platform "aarch64-linux";
+    homeResetAssertions =
+      (withFeature {
+        name = "reset-assertions";
+        nativeWrites = [
+          "nixpkgs"
+          "assertions"
+        ];
+        homeManagerModule = _: {
+          assertions = lib.mkForce [ ];
+          nixpkgs.system = "aarch64-linux";
+        };
+      }).activationPackage.system;
+    homeForcedPlatform = platform (lib.mkForce "aarch64-linux");
     homeInvalidSystem = (one (request // { system = "not-a-platform"; })).config.home.username;
     homeEmptySystem = (one (request // { system = ""; })).config.home.username;
     homeRejectPkgs = (one (request // { pkgs = { }; })).config.home.username;

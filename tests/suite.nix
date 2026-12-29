@@ -30,6 +30,7 @@ in
     ./providers.nix
     ./registrations.nix
     ./feature-modules.nix
+    ./records.nix
     ./names.nix
     ./native-modules.nix
     ./native-publication.nix

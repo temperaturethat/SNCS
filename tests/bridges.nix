@@ -33,6 +33,15 @@ in
   tests = {
     bridgeMissingName = check (removeAttrs bridge [ "name" ]);
     bridgeInvalidList = check (bridge // { forward = "message"; });
+    bridgeUnderscoreUser = provided (raw (bridge // { user = "_alice"; })) == bridge.name;
+    bridgeContextualProvider = provided (
+      raw (
+        bridge
+        // {
+          user = builtins.baseNameOf "${inputs.sncs}/alice";
+        }
+      )
+    );
     bridgeRawUser = provided (raw (bridge // { user = ""; }));
     bridgeRawRecord = provided ((raw bridge) // { isBridge = false; });
     bridgeRawName = provided (raw (bridge // { host = "_invalid"; }));

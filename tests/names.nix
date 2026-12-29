@@ -10,6 +10,8 @@ let
     name = "work_feature";
   };
   interface.name = "work_data";
+  contextualKey = name: builtins.baseNameOf "${inputs.sncs}/${name}";
+  contextual = contextualKey "examples/features/source-host-laptop.nix";
   inputNamed =
     key:
     builtins.isAttrs (
@@ -45,6 +47,63 @@ let
 in
 {
   tests = {
+    contextualUser = builtins.isAttrs (
+      lib.mkBridge {
+        name = "link";
+        host = "tools";
+        user = contextualKey "alice";
+      }
+    );
+    contextualRead = builtins.isAttrs (
+      lib.mkFeature {
+        name = "reader";
+        nativeRequires = [ (contextualKey "networking") ];
+        nativeWrites = [ "networking" ];
+      }
+    );
+    contextualWrite = builtins.isAttrs (
+      lib.mkFeature {
+        name = "writer";
+        nativeWrites = [ (contextualKey "networking") ];
+      }
+    );
+    contextualSpecial = builtins.isAttrs (
+      lib.mkFeature {
+        name = "tools";
+        specialRequires = [ (contextualKey "pkgs") ];
+      }
+    );
+    contextualSystem =
+      (evalConsumer "request.nix" { } [
+        {
+          sncs.homeConfigurations.demo = {
+            host = "tools";
+            system = contextualKey "x86_64-linux";
+          };
+        }
+      ]).config.sncs.homeConfigurations.demo.system;
+    contextualFeature = builtins.isAttrs (lib.mkFeature { name = contextual; });
+    contextualReference = request contextual;
+    contextualProvider =
+      let
+        source = evalConsumer "consumer.nix" { } [
+          {
+            sncs.providers = [
+              {
+                features = [
+                  {
+                    file = "context.nix";
+                    name = contextual;
+                    declaration.name = "source-host-laptop.nix";
+                  }
+                ];
+              }
+            ];
+          }
+        ];
+      in
+      (builtins.head source.config.sncs.registrations.features).name;
+    literalName = builtins.isAttrs (lib.mkFeature { name = "source-host-laptop.nix"; });
     reservedHost = builtins.isAttrs (lib.mkHost (host // { name = "_private"; }));
     reservedFeature = builtins.isAttrs (lib.mkFeature { name = "_private"; });
     reservedInterface = builtins.isAttrs (lib.mkInterface { name = "_private"; });

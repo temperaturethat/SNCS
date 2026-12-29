@@ -153,7 +153,30 @@ check missingRootFallback
 check lazyNativeValue
 reject demandedNativeValue 'unused option was forced'
 
+# records.nix
+check hostFieldDefault
+reject wrappedHost 'SNCS constructor' 'plain attribute set'
+reject wrappedFeature 'SNCS constructor' 'plain attribute set'
+reject wrappedInterface 'SNCS constructor' 'plain attribute set'
+reject wrappedNative 'SNCS constructor' 'plain attribute set'
+reject wrappedBridge 'SNCS constructor' 'plain attribute set'
+reject nestedHost 'SNCS constructor' 'plain attribute set'
+reject nestedProvider 'SNCS attribute record' 'sncs.providers' declaration
+reject nestedLocal 'SNCS attribute record' 'sncs.localRegistrations' declaration
+reject nestedNixosRequest 'SNCS attribute record' 'sncs.nixosConfigurations.demo'
+reject nestedHomeRequest 'SNCS attribute record' 'sncs.homeConfigurations.demo'
+check splitHomeRequest
+
 # names.nix
+reject contextualUser 'not of type' declaration.user context-free
+reject contextualRead 'not of type' declaration.nativeRequires context-free
+reject contextualWrite 'not of type' declaration.nativeWrites context-free
+reject contextualSpecial 'not of type' declaration.specialRequires context-free
+reject contextualSystem 'not of type' sncs.homeConfigurations.demo.system context-free
+reject contextualFeature 'not of type' declaration.name context-free
+reject contextualReference 'not of type' sncs.nixosConfigurations._demo.host context-free
+reject contextualProvider 'not of type' sncs.providers .features .name context-free
+check literalName
 reject reservedHost 'not of type' declaration.name underscore
 reject reservedFeature 'not of type' declaration.name underscore
 reject reservedInterface 'not of type' declaration.name underscore
@@ -300,6 +323,10 @@ reject homeUnknown 'SNCS: unknown host absent for demo'
 reject homeClass 'SNCS: expected homeManager host standalone for demo'
 reject homeMissingHost 'has no value defined' sncs.homeConfigurations.demo.host
 reject homeMissingSystem 'has no value defined' sncs.homeConfigurations.demo.system
+check homeMatchingPlatform
+reject homeResetAssertions 'SNCS: platform mismatch in home demo' 'expected x86_64-linux' 'got aarch64-linux'
+reject homeChangedPlatform 'SNCS: platform mismatch in home demo' 'expected x86_64-linux' 'got aarch64-linux'
+reject homeForcedPlatform 'SNCS: platform mismatch in home demo' 'expected x86_64-linux' 'got aarch64-linux'
 reject homeInvalidSystem 'SNCS: unsupported system not-a-platform for demo'
 reject homeEmptySystem 'not of type' sncs.homeConfigurations.demo.system
 reject homeRejectPkgs 'does not exist' sncs.homeConfigurations.demo.pkgs
@@ -313,6 +340,8 @@ check standaloneHome
 check bridgeRegistration
 reject bridgeMissingName 'has no value defined' declaration.name
 reject bridgeInvalidList 'not of type' declaration.forward
+check bridgeUnderscoreUser
+reject bridgeContextualProvider 'not of type' sncs.providers .user context-free
 reject bridgeRawUser 'not of type' declaration.user sncs.providers
 reject bridgeRawRecord 'does not exist' isBridge sncs.providers
 reject bridgeRawName 'not of type' declaration.host underscore
@@ -350,6 +379,13 @@ check bridgeIntegration
 check bridgePackages
 
 check bridgeIdentity
+check bridgeAssertionScope
+check bridgeResetAssertions
+reject bridgeDuplicateLogin 'SNCS: duplicate username alice' 'alice-home' 'alias-home'
+check bridgeUid
+check bridgeForcedUid
+check bridgeClearedUid
+check bridgeAssignedUid
 check bridgeForcedUser
 check bridgeForcedHome
 reject bridgeIdentityConflict 'conflicting definition values' home-manager.users.alice.home.username
